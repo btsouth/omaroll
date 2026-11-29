@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run inside xvfb-run in CI. Offscreen also works with a local Mesa display.
+# Run inside xvfb-run in CI, for the offscreen renders below. Offscreen also
+# works with a local Mesa display.
 # The demo and UI suite create disposable profiles and media libraries.
 build_dir=$(realpath "${1:-build/release}")
 output_dir="$build_dir/opengl-renders"
@@ -15,9 +16,23 @@ export QT_AUDIO_BACKEND=pulseaudio PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOT
 # Separate processes with their own scratch profiles, so they can overlap.
 # The limits only catch a hang. The emulated aarch64 runner already needs
 # about 100 s for the viewer suite under ctest, and more with software GL.
-timeout 360 "$build_dir/omaroll_ui_tests" &
+#
+# The suites run on xcb, each on a private Xvfb display of its own, not on
+# offscreen: Qt 6.12.1's offscreen platform draws only a 100x100 corner of each
+# window on GLX, leaving the rest of every grab undefined. xcb on Xvfb takes
+# the same Mesa OpenGL path users get on X11, and xvfb-run -a keeps the suites
+# off any real desktop even when this script runs outside CI.
+# Each starts its search for a free display at its own number, so the two
+# xvfb-run calls cannot race for the same one.
+suite() { # first-display binary
+  local display="$1"
+  shift
+  env -u WAYLAND_DISPLAY QT_QPA_PLATFORM=xcb OMAROLL_TEST_QPA_PLATFORM=xcb \
+    xvfb-run -a -n "$display" -s "-screen 0 1920x1200x24" timeout 360 "$@"
+}
+suite 120 "$build_dir/omaroll_ui_tests" &
 ui_tests=$!
-timeout 360 "$build_dir/omaroll_viewer_tests" &
+suite 160 "$build_dir/omaroll_viewer_tests" &
 viewer_tests=$!
 suites_failed=0
 wait "$ui_tests" || suites_failed=1

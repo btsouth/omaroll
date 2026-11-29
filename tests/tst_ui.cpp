@@ -13259,10 +13259,13 @@ private:
 // Offscreen unconditionally, not just under ctest. Run by hand on a live
 // session this would open a real window on the desktop, be resized by the
 // tiling compositor, and click the wrong things.
+// The one exception is tests/run-opengl.sh, which sets
+// OMAROLL_TEST_QPA_PLATFORM=xcb and runs the suite on a private Xvfb display.
 int main(int argc, char* argv[]) {
   configureVideoPlayback();
   disableHeadlessAudio();
-  qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QPA_PLATFORM",
+          qgetenv("OMAROLL_TEST_QPA_PLATFORM") == "xcb" ? "xcb" : "offscreen");
   QGuiApplication application(argc, argv);
   if (!QMediaDevices::audioOutputs().isEmpty()) {
     QTextStream(stderr) << "Refusing playback tests with audio outputs available\n";
