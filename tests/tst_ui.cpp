@@ -1055,6 +1055,11 @@ private slots:
     // event loop runs after this to do it: LeakSanitizer then reports them
     // and every tile in them.
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    // A thumbnail in a pooled row can finish loading just before the engine
+    // goes. Its image reader has then posted the reply back here, and the
+    // reply deletes itself only when that event arrives. Deliver it now that
+    // the rows are gone, or the application drops the event and the reply.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::User);
     // The storyboards are gone; their workers finish saving before the
     // cache and the pools go away.
     Storyboard::shutdown();
