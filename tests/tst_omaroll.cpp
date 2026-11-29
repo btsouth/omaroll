@@ -12280,6 +12280,19 @@ private slots:
                                    QStringLiteral("dib")),
              QStringLiteral("bmp"));
 
+    // A FIFO under a picture's name is not waited on, and not probed. If the
+    // probe blocks, opening the writing end lets it go.
+    const QString pipe = dir.filePath(QStringLiteral("pipe.jpg"));
+    QCOMPARE(::mkfifo(QFile::encodeName(pipe).constData(), 0600), 0);
+    auto probing = std::async(std::launch::async, [pipe] { return MagickProbe::coderFor(pipe, QStringLiteral("jpg")); });
+    const bool returned = probing.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    if (!returned) {
+      const int writer = ::open(QFile::encodeName(pipe).constData(), O_WRONLY | O_NONBLOCK);
+      if (writer >= 0) ::close(writer);
+    }
+    QVERIFY2(returned, "the probe waited on a FIFO");
+    QCOMPARE(probing.get(), QString());
+
     // A listed picture under another listed name is read as what it is.
     QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("shot.jpg"), png), QStringLiteral("jpg")),
              QStringLiteral("png"));

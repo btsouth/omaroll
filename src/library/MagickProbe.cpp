@@ -6,9 +6,14 @@
 #include <QList>
 #include <QProcess>
 
+#include <QScopeGuard>
+
 #include <csignal>
 
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 namespace MagickProbe {
 
@@ -73,9 +78,18 @@ QString coderFor(const QString& path, const QString& suffix) {
   const QString named = coderForSuffix(suffix);
   // A name with no coder is not probed, whatever the file holds.
   if (named.isEmpty()) return {};
-  QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) return {};
-  const QString content = coderForContent(file.read(16));
+  // Without blocking: a FIFO put at this path after the scan would otherwise
+  // hold the worker until something writes to it, and quitting waits on it.
+  // Only a regular file, checked on the descriptor that is read, is probed.
+  const int descriptor = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+  if (descriptor < 0) return {};
+  const auto closeDescriptor = qScopeGuard([descriptor] { ::close(descriptor); });
+  struct stat info {};
+  if (::fstat(descriptor, &info) != 0 || !S_ISREG(info.st_mode)) return {};
+  char head[16];
+  const ssize_t size = ::read(descriptor, head, sizeof(head));
+  if (size < 0) return {};
+  const QString content = coderForContent(QByteArray(head, qsizetype(size)));
   if (content.isEmpty()) return named;
   // libheif reads both families through either name, and a mif1 file can be
   // either: the name decides between them.
