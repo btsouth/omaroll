@@ -1,0 +1,29 @@
+QThreadPoolPrivate::enqueueTask allocates its queue page on the submitting
+thread and QThreadPoolThread::run deletes it on a pooled thread, under
+QThreadPool's mutex. Qt 6.12.1 no longer exports enqueueTask, so its frame is
+unnamed (libQt6Core+0x2bb30b is enqueueTask in qt6-base 6.12.1-1, by its
+debuginfo). Seen in CI on #205 (run 46277940257).
+==================
+WARNING: ThreadSanitizer: data race (pid=2784)
+  Write of size 8 at 0x727400002800 by thread T2:
+    #0 operator delete(void*, unsigned long) <null> (omaroll_tests+0x13aabf)
+    #1 <null> <null> (libQt6Core.so.6+0x2bcd66)
+
+  Previous write of size 8 at 0x727400002800 by main thread:
+    #0 operator new(unsigned long) <null> (omaroll_tests+0x139f28)
+    #1 <null> <null> (libQt6Core.so.6+0x2bb30b)
+    #2 OmarollTest::similarPicturesMatchCopiesButNotDifferentTextScreenshots() /__w/omaroll/omaroll/tests/tst_omaroll.cpp:10480:27 (omaroll_tests+0x30d387)
+    #3 OmarollTest::qt_static_metacall(QObject*, QMetaObject::Call, int, void**) /__w/omaroll/omaroll/build/tsan/omaroll_tests_autogen/include/tst_omaroll.moc:1620:23 (omaroll_tests+0x13d46d)
+    #4 QMetaMethodInvoker::invokeImpl(QMetaMethod, void*, Qt::ConnectionType, long long, void const* const*, char const* const*, QtPrivate::QMetaTypeInterface const* const*) <null> (libQt6Core.so.6+0x19f08d)
+    #5 <null> <null> (libc.so.6+0x27780)
+
+  Thread T2 'Thread (pooled)' (tid=2787, running) created by main thread at:
+    #0 pthread_create <null> (omaroll_tests+0xb3b7e)
+    #1 QThread::start(QThread::Priority) <null> (libQt6Core.so.6+0x372374)
+    #2 OmarollTest::similarPicturesMatchCopiesButNotDifferentTextScreenshots() /__w/omaroll/omaroll/tests/tst_omaroll.cpp:10479:27 (omaroll_tests+0x30d374)
+    #3 OmarollTest::qt_static_metacall(QObject*, QMetaObject::Call, int, void**) /__w/omaroll/omaroll/build/tsan/omaroll_tests_autogen/include/tst_omaroll.moc:1620:23 (omaroll_tests+0x13d46d)
+    #4 QMetaMethodInvoker::invokeImpl(QMetaMethod, void*, Qt::ConnectionType, long long, void const* const*, char const* const*, QtPrivate::QMetaTypeInterface const* const*) <null> (libQt6Core.so.6+0x19f08d)
+    #5 <null> <null> (libc.so.6+0x27780)
+
+SUMMARY: ThreadSanitizer: data race (/__w/omaroll/omaroll/build/tsan/omaroll_tests+0x13aabf) in operator delete(void*, unsigned long)
+==================

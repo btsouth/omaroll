@@ -263,7 +263,10 @@ def posted_by_a_task(made):
     or from libQt6Core called straight by RunFunctionTaskBase::run(), which
     only calls Qt there to report that it finished."""
     allocator = made[1]
-    if allocator[0].startswith("QFutureInterfaceBase::reportResultsReady("):
+    # Qt 6.12.1 inlines the callout into reportFinished, which then makes the
+    # event itself (QFutureCallOutEvent::clone, qfutureinterface.cpp:80).
+    if allocator[0].startswith(("QFutureInterfaceBase::reportResultsReady(",
+                                "QFutureInterfaceBase::reportFinished(")):
         return True
     return allocator[0] == "<null>" and allocator[1].startswith("libQt6Core") and \
         len(made) > 2 and made[2][0].startswith("QtConcurrent::RunFunctionTaskBase<") and \
@@ -342,6 +345,32 @@ def pool_bookkeeping(block, stacks, threads):
     if not location or names.get(location.group(1)) != POOL_THREAD:
         return False
     return all(only_qt_pool_frames(frames) for frames in stacks + [location.group(2).splitlines()])
+
+
+def pool_queue_page(block, stacks, threads):
+    """QThreadPool's queue page: QThreadPoolPrivate::enqueueTask makes it with
+    operator new on the submitting thread, and QThreadPoolThread::run deletes
+    it on a pooled thread, both under QThreadPool's mutex. Qt 6.12.1 no longer
+    exports enqueueTask, so its frame can be unnamed. Only operator new and
+    delete count, never malloc and free, which Qt's strings and containers
+    use; and the delete must come straight from the pool's own loop, with no
+    task destructor (ours, from the headers) between."""
+    if len(stacks) != 2:
+        return False
+    names = dict(THREAD.findall(block))
+    for freeing, thread, allocating in ((stacks[0], threads[0], stacks[1]),
+                                        (stacks[1], threads[1], stacks[0])):
+        freed, made = frame_functions(freeing), frame_functions(allocating)
+        if names.get(thread) != POOL_THREAD or len(freed) != 2 or len(made) < 2:
+            continue
+        deleted = freed[0][0].startswith("operator delete") and freed[0][1].startswith("omaroll")
+        newed = made[0][0].startswith("operator new") and made[0][1].startswith("omaroll")
+        by_pool = freed[1][0] == "<null>" and freed[1][1].startswith("libQt6Core")
+        by_enqueue = made[1][1].startswith("libQt6Core") and (
+            made[1][0] == "<null>" or made[1][0].startswith("QThreadPoolPrivate::enqueueTask("))
+        if deleted and newed and by_pool and by_enqueue:
+            return True
+    return False
 
 
 QUEUED_CALL = re.compile(r"^QtPrivate::QCallableObject<.*>::impl\(")
@@ -441,6 +470,7 @@ def classify(block):
         return "external"
     if (task_start_handoff(stacks) or pool_bookkeeping(block, stacks, threads)
             or qt_internal(block, stacks) or qt_owned_memory(stacks)
+            or pool_queue_page(block, stacks, threads)
             or qt_descriptor_reuse(block, stacks) or queued_call_handoff(stacks)
             or qt_lock_private(stacks) or qt_task_reporting(stacks)):
         return "external"

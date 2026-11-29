@@ -1,0 +1,37 @@
+A pooled task reports that it finished: with Qt 6.12.1 the callout event is
+made inside QFutureInterfaceBase::reportFinished itself, and the main thread
+deletes it once sendPostedEvents has delivered it. The handoff is Qt's
+posted-event queue mutex, inside libQt6Core. Seen in CI on #205 (run
+46277940257).
+==================
+WARNING: ThreadSanitizer: data race (pid=2760)
+  Write of size 8 at 0x721000006240 by main thread:
+    #0 operator delete(void*, unsigned long) <null> (omaroll_tests+0x13aabf)
+    #1 QCoreApplicationPrivate::sendPostedEvents(QObject*, int, QThreadData*) <null> (libQt6Core.so.6+0x18662a)
+    #2 OmarollTest::exactDuplicateReviewHashesOnlyPlausibleMatchesAndUpdates() /__w/omaroll/omaroll/tests/tst_omaroll.cpp:9753:21 (omaroll_tests+0x2f2c20)
+    #3 OmarollTest::qt_static_metacall(QObject*, QMetaObject::Call, int, void**) /__w/omaroll/omaroll/build/tsan/omaroll_tests_autogen/include/tst_omaroll.moc:1614:23 (omaroll_tests+0x13d3d7)
+    #4 QMetaMethodInvoker::invokeImpl(QMetaMethod, void*, Qt::ConnectionType, long long, void const* const*, char const* const*, QtPrivate::QMetaTypeInterface const* const*) <null> (libQt6Core.so.6+0x19f08d)
+    #5 <null> <null> (libc.so.6+0x27780)
+
+  Previous write of size 8 at 0x721000006240 by thread T3:
+    #0 operator new(unsigned long) <null> (omaroll_tests+0x139f28)
+    #1 QFutureInterfaceBase::reportFinished() <null> (libQt6Core.so.6+0x37c9c8)
+    #2 QtConcurrent::RunFunctionTaskBase<CaptureModel::ScanResult>::run() /usr/include/qt6/QtConcurrent/qtconcurrentrunbase.h:92:17 (omaroll_tests+0x7b3454)
+    #3 <null> <null> (libQt6Core.so.6+0x2bd1c4)
+
+  Thread T3 'Thread (pooled)' (tid=2764, running) created by main thread at:
+    #0 pthread_create <null> (omaroll_tests+0xb3b7e)
+    #1 QThread::start(QThread::Priority) <null> (libQt6Core.so.6+0x372374)
+    #2 QtConcurrent::NonPromiseTaskResolver<CaptureModel::startScan()::$_0>::run(std::tuple<CaptureModel::startScan()::$_0>&&, QtConcurrent::TaskStartParameters const&) /usr/include/qt6/QtConcurrent/qtconcurrentstoredfunctioncall.h:180:19 (omaroll_tests+0x7a1438)
+    #3 auto QtConcurrent::run<CaptureModel::startScan()::$_0>(QThreadPool*, CaptureModel::startScan()::$_0&&) /usr/include/qt6/QtConcurrent/qtconcurrentrun.h:48:12 (omaroll_tests+0x7a1301)
+    #4 auto QtConcurrent::run<CaptureModel::startScan()::$_0>(CaptureModel::startScan()::$_0&&) /usr/include/qt6/QtConcurrent/qtconcurrentrun.h:65:12 (omaroll_tests+0x7993d8)
+    #5 CaptureModel::startScan() /__w/omaroll/omaroll/src/library/CaptureModel.cpp:608:27 (omaroll_tests+0x7991ef)
+    #6 CaptureModel::refresh() /__w/omaroll/omaroll/src/library/CaptureModel.cpp:597:3 (omaroll_tests+0x79004c)
+    #7 CaptureModel::CaptureModel(AppSettings*, QObject*) /__w/omaroll/omaroll/src/library/CaptureModel.cpp:125:3 (omaroll_tests+0x78fe2f)
+    #8 OmarollTest::exactDuplicateReviewHashesOnlyPlausibleMatchesAndUpdates() /__w/omaroll/omaroll/tests/tst_omaroll.cpp:9751:18 (omaroll_tests+0x2f2bcf)
+    #9 OmarollTest::qt_static_metacall(QObject*, QMetaObject::Call, int, void**) /__w/omaroll/omaroll/build/tsan/omaroll_tests_autogen/include/tst_omaroll.moc:1614:23 (omaroll_tests+0x13d3d7)
+    #10 QMetaMethodInvoker::invokeImpl(QMetaMethod, void*, Qt::ConnectionType, long long, void const* const*, char const* const*, QtPrivate::QMetaTypeInterface const* const*) <null> (libQt6Core.so.6+0x19f08d)
+    #11 <null> <null> (libc.so.6+0x27780)
+
+SUMMARY: ThreadSanitizer: data race (/__w/omaroll/omaroll/build/tsan/omaroll_tests+0x13aabf) in operator delete(void*, unsigned long)
+==================
