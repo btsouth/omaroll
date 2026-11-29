@@ -104,8 +104,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "QtOffscreenGlBug.h"
-
 using namespace Qt::StringLiterals;
 
 // Twelve seconds of moving pattern with a keyframe every two seconds, so a
@@ -1417,7 +1415,6 @@ private slots:
     const auto at = [&](qreal x, qreal y) { return frame.pixelColor(QPointF(x * scale, y * scale).toPoint()); };
     const qreal left = (m_window->width() - prop("displayWidth").toReal()) / 2;
     const qreal middleY = m_window->height() / 2.0;
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "");
     QCOMPARE(at(left + 20, middleY).alpha(), 255);
     const QColor red = at(m_window->width() - left - 20, middleY);
     QVERIFY2(red.alpha() == 255 && red.red() > 150 && red.green() < 100,
@@ -1451,7 +1448,6 @@ private slots:
     };
     // imageReady precedes the image's opacity animation. Observe the pixels
     // instead of assuming that one submitted frame has completed that fade.
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "");
     QTRY_VERIFY(convertedPixelReady());
     // Chrome left over from earlier tests can dim the frame a little, so
     // check what the conversion changes: the stored red and blue are gone.
@@ -1637,7 +1633,6 @@ private slots:
              : pixel.blue() > 60 && pixel.blue() > pixel.red() * 2 ? QStringLiteral("blue")
                                                                      : pixel.name();
     };
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "");
     QTRY_COMPARE(colourAt(0.25, 0.5), QStringLiteral("red"));
 
     QTest::keyClick(m_window, Qt::Key_H, Qt::ShiftModifier);
@@ -3396,10 +3391,7 @@ private slots:
     QTRY_VERIFY(output->isVisible());
     QVERIFY(prop("stageShowsMedia").toBool());
     QVERIFY(scrim->isVisible());
-    if (qEnvironmentVariableIsSet("OMAROLL_REQUIRE_OPENGL")) {
-      OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "");
-      QTRY_VERIFY_WITH_TIMEOUT(renderedVideoHasColor(), 5000);
-    }
+    if (qEnvironmentVariableIsSet("OMAROLL_REQUIRE_OPENGL")) QTRY_VERIFY_WITH_TIMEOUT(renderedVideoHasColor(), 5000);
 
     QTest::keyClick(m_window, Qt::Key_PageDown);
     QTRY_COMPARE(m_session->path(), broken);
@@ -5445,8 +5437,6 @@ private slots:
       frame.unmap();
     }
     if (qEnvironmentVariableIsSet("OMAROLL_REQUIRE_OPENGL")) {
-      OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "h264-mp4");
-      OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "hevc-mp4");
       QTRY_VERIFY_WITH_TIMEOUT(renderedVideoHasColor(), 5000);
       // The window is transparent, so a padding byte drawn as alpha leaves
       // the picture see-through: a compositor shows it washed out or white.
@@ -7488,7 +7478,6 @@ private slots:
     QTRY_COMPARE(area->property("status").toInt(), 1);
     const QImage frame = m_window->grabWindow();
     const QColor color = frame.pixelColor(frame.width() * 3 / 4, frame.height() / 2);
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "");
     QVERIFY2(color.red() > 180 && color.blue() < 90, qPrintable(color.name()));
 
     // Back to fit: the area goes, the copy shows.
@@ -8229,7 +8218,6 @@ private slots:
     };
     QSet<QRgb> colours;
     for (int i = 0; i < 4; ++i) colours.insert(at(i * 8 + 4, 4).rgb());
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "");
     QCOMPARE(colours.size(), 2);
 
     m_settings->setTransparencyCheckerboard(false);

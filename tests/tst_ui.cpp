@@ -108,8 +108,6 @@
 #include <cstdio>
 #include <memory>
 
-#include "QtOffscreenGlBug.h"
-
 // Twelve seconds of moving pattern with a keyframe every two seconds, so a
 // storyboard has several distinct frames. The checked-in fixture has one.
 static QString makeStoryboardVideo(const QString& path) {
@@ -4612,7 +4610,6 @@ private slots:
     provider->completeAll();
     QTRY_VERIFY(card->property("thumbnailPresented").toBool());
     const QPoint pixel(qRound(card->width() / 2), qRound(card->height() / 2));
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(window, "");
     QTRY_VERIFY(pixelMatches(window->grabWindow().pixelColor(pixel), QColor(Qt::red)));
     card->setProperty("path", QStringLiteral("/thumbnail-test/1001.png"));
     QTRY_VERIFY(provider->rows().contains(1001));
@@ -10058,9 +10055,6 @@ private slots:
     QVERIFY(!paused.isNull());
     QTest::keyClick(m_window, Qt::Key_Space);
     QTRY_VERIFY(frameChanges.size() >= 3);
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "gif");
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "extensionless-gif");
-    OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "extensionless-webp");
     QVERIFY(m_window->grabWindow() != paused);
     // Keep decoding past the end of the first cycle, including disposal and loop handling.
     frameChanges.clear();
@@ -12094,7 +12088,6 @@ private slots:
         }
         return colorful > samples / 10;
       };
-      OMAROLL_XFAIL_QT6121_OFFSCREEN_GL(m_window, "");
       QTRY_VERIFY_WITH_TIMEOUT(renderedVideoHasColor(), 5000);
     }
     QAudioFormat audioFormat;
