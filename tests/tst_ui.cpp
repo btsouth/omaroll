@@ -80,6 +80,7 @@
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlIncubationController>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -1047,6 +1048,12 @@ private slots:
     m_pdfs->shutdown();
     m_raws->shutdown();
     m_large->shutdown();
+    // An asynchronous Loader or delegate still incubating when the engine is
+    // deleted takes the object tree it was building with it: LeakSanitizer
+    // reports the whole window under Qt 6.12.1. Let it finish first.
+    if (QQmlIncubationController* incubation = m_engine->incubationController()) {
+      QTRY_COMPARE_WITH_TIMEOUT(incubation->incubatingObjectCount(), 0, 10000);
+    }
     delete m_engine;
     m_engine = nullptr;
     // The storyboards are gone; their workers finish saving before the
