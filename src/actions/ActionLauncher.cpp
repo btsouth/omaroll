@@ -1176,7 +1176,8 @@ QVariantMap ActionLauncher::capturePermanentDelete(const QString& path,
   }
   // Its .xmp sidecars go with it, as they do to the Trash: left behind, their
   // keywords and rating would attach to the next file given this name. Each
-  // is bound to this folder and to the file it is now, like the picture.
+  // is bound to this folder and to the file it is now, like the picture. A
+  // linked sidecar goes as the link, as it does to the Trash.
   QVariantList sidecars;
   for (const QString& sidecar : sidecarFiles(info.absoluteFilePath())) {
     const QFileInfo side(sidecar);
@@ -1184,7 +1185,7 @@ QVariantMap ActionLauncher::capturePermanentDelete(const QString& path,
     if (side.dir().canonicalPath() != parent ||
         ::fstatat(directory, QFile::encodeName(side.fileName()).constData(), &sideInfo,
                   AT_SYMLINK_NOFOLLOW) != 0 ||
-        !S_ISREG(sideInfo.st_mode)) {
+        (!S_ISREG(sideInfo.st_mode) && !S_ISLNK(sideInfo.st_mode))) {
       continue;
     }
     sidecars.append(QVariantMap{{u"name"_s, side.fileName()},
@@ -1248,7 +1249,7 @@ bool ActionLauncher::deleteCapturedPermanently(const QVariantMap& target) {
     struct stat sideInfo {};
     // Already gone is the result that was asked for.
     if (::fstatat(directory, encodedSidecar.constData(), &sideInfo, AT_SYMLINK_NOFOLLOW) != 0) continue;
-    if (!S_ISREG(sideInfo.st_mode) ||
+    if ((!S_ISREG(sideInfo.st_mode) && !S_ISLNK(sideInfo.st_mode)) ||
         QString::number(qulonglong(sideInfo.st_dev)) != sidecar.value(u"device"_s).toString() ||
         QString::number(qulonglong(sideInfo.st_ino)) != sidecar.value(u"inode"_s).toString() ||
         ::unlinkat(directory, encodedSidecar.constData(), 0) != 0) {

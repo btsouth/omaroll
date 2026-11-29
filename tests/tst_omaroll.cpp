@@ -14447,6 +14447,19 @@ private slots:
     QVERIFY(QFile::remove(sidecar));
     QVERIFY(launcher.deleteCapturedPermanently(gone));
     QCOMPARE(failed.size(), 1);
+
+    // A linked sidecar goes as the link; what it points to stays.
+    const QString kept = dir.filePath(QStringLiteral("kept.xmp"));
+    QVERIFY(writeFile(kept, "<x:xmpmeta/>"));
+    QVERIFY(writeFile(photo, "picture"));
+    QVERIFY(QFile::link(kept, sidecar));
+    const QVariantMap linked = launcher.capturePermanentDelete(photo);
+    QCOMPARE(linked.value(QStringLiteral("sidecars")).toList().size(), 1);
+    QVERIFY(launcher.deleteCapturedPermanently(linked));
+    QVERIFY(!QFile::exists(photo));
+    QVERIFY(!QFileInfo(sidecar).isSymLink());
+    QCOMPARE(readFile(kept), QByteArray("<x:xmpmeta/>"));
+    QCOMPARE(failed.size(), 1);
   }
 
   void permanentDeleteAnchorsTheParentAndRefusesReplacedEntries() {
