@@ -816,14 +816,25 @@ ApplicationWindow {
     function deletePermanently(paths) {
         let deleted = 0
         const failed = []
+        const sidecarsLeft = []
         for (const target of paths) {
-            if (Actions.deleteCapturedPermanently(target.deletion)) deleted++
-            else failed.push(target.viewedPath)
+            const result = Actions.deleteCaptured(target.deletion)
+            if (result.deleted) {
+                deleted++
+                for (const name of result.sidecarsLeft) sidecarsLeft.push(name)
+            } else {
+                failed.push(target.viewedPath)
+            }
         }
         if (deleted > 0) {
-            root.say(deleted === paths.length
-                     ? "Permanently deleted " + deleted + (deleted === 1 ? " file" : " files")
-                     : "Permanently deleted " + deleted + " of " + paths.length + " files; some could not be deleted")
+            // A sidecar that stayed is said with the result, not replaced by it.
+            root.say((deleted === paths.length
+                      ? "Permanently deleted " + deleted + (deleted === 1 ? " file" : " files")
+                      : "Permanently deleted " + deleted + " of " + paths.length + " files; some could not be deleted")
+                     + (sidecarsLeft.length === 0 ? ""
+                        : (sidecarsLeft.length === 1 ? ", but a sidecar is still there: "
+                                                     : ", but some sidecars are still there: ")
+                          + sidecarsLeft.join(", ")))
         }
         // Failed targets remain selected so a partial result is visible and retryable.
         library.clearChecked()

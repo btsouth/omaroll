@@ -105,6 +105,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 
 // Twelve seconds of moving pattern with a keyframe every two seconds, so a
@@ -9855,6 +9856,40 @@ private slots:
     QTRY_VERIFY(!QFile::exists(first));
     QVERIFY(QFileInfo(second).isDir());
     QVERIFY(item("detail")->property("status").toString().contains(QStringLiteral("1 of 2")));
+  }
+
+  void permanentDeleteKeepsSayingASidecarStayed() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString photo = dir.filePath(QStringLiteral("with sidecar.png"));
+    const QString sidecar = photo + QStringLiteral(".xmp");
+    QImage picture(200, 150, QImage::Format_RGB32);
+    picture.fill(Qt::blue);
+    QVERIFY(picture.save(photo));
+    {
+      QFile file(sidecar);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      QVERIFY(file.write("<x:xmpmeta/>") > 0);
+    }
+    m_captures->addExtraFiles({photo});
+    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(photo) >= 0, 10000);
+    QVERIFY(QMetaObject::invokeMethod(m_window, "requestPermanentDelete",
+                                     Q_ARG(QVariant, QVariant(QStringList{photo}))));
+    QTRY_VERIFY(item("permanentConfirm")->isVisible());
+    // Another sidecar takes its place behind the prompt, and is kept.
+    const QString replacement = dir.filePath(QStringLiteral("replacement"));
+    {
+      QFile file(replacement);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      QVERIFY(file.write("someone else's") > 0);
+    }
+    QCOMPARE(::rename(QFile::encodeName(replacement).constData(), QFile::encodeName(sidecar).constData()), 0);
+    QTest::keyClick(m_window, Qt::Key_Return);
+    QTRY_VERIFY(!QFile::exists(photo));
+    QVERIFY(QFile::exists(sidecar));
+    const QString status = item("detail")->property("status").toString();
+    QVERIFY2(status.contains(QStringLiteral("Permanently deleted 1 file")), qPrintable(status));
+    QVERIFY2(status.contains(QStringLiteral("with sidecar.png.xmp")), qPrintable(status));
   }
 
   void permanentDeleteFromAnAliasTileRemovesTheLinkAndKeepsTheOriginal() {

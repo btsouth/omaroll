@@ -1225,9 +1225,11 @@ ApplicationWindow {
     }
 
     function deletePermanently(target, viewedPath) {
-        if (Actions.deleteCapturedPermanently(target)) {
+        const result = Actions.deleteCaptured(target)
+        if (result.deleted) {
             Session.forget(viewedPath)
-            root.say("Permanently deleted")
+            root.say(result.sidecarsLeft.length === 0 ? "Permanently deleted"
+                     : "Permanently deleted, but its sidecar is still there: " + result.sidecarsLeft.join(", "))
         }
     }
 

@@ -1202,16 +1202,25 @@ QVariantMap ActionLauncher::capturePermanentDelete(const QString& path,
 }
 
 bool ActionLauncher::deleteCapturedPermanently(const QVariantMap& target) {
-  if (target.isEmpty()) return false;
+  const QVariantMap result = deleteCaptured(target);
+  if (const QStringList left = result.value(u"sidecarsLeft"_s).toStringList(); !left.isEmpty()) {
+    emit failed(u"Deleted the file, but its sidecar is still there: %1"_s.arg(left.join(u", "_s)));
+  }
+  return result.value(u"deleted"_s).toBool();
+}
+
+QVariantMap ActionLauncher::deleteCaptured(const QVariantMap& target) {
+  const QVariantMap notDeleted{{u"deleted"_s, false}, {u"sidecarsLeft"_s, QStringList()}};
+  if (target.isEmpty()) return notDeleted;
   const QString parent = target.value(u"parent"_s).toString();
   const QString name = target.value(u"name"_s).toString();
   if (parent.isEmpty() || name.isEmpty() || name.contains(QLatin1Char('/')) ||
-      name == u"." || name == u"..") return false;
+      name == u"." || name == u"..") return notDeleted;
   const int directory = ::open(QFile::encodeName(parent).constData(),
                                 O_PATH | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
   if (directory < 0) {
     emit failed(u"That file's folder changed. Try again before deleting it"_s);
-    return false;
+    return notDeleted;
   }
   const auto closeDirectory = qScopeGuard([directory] { ::close(directory); });
   struct stat parentInfo {}, entry {};
@@ -1223,17 +1232,17 @@ bool ActionLauncher::deleteCapturedPermanently(const QVariantMap& target) {
       QString::number(qulonglong(entry.st_dev)) != target.value(u"device"_s).toString() ||
       QString::number(qulonglong(entry.st_ino)) != target.value(u"inode"_s).toString()) {
     emit failed(u"That file or its folder changed. Try again before deleting it"_s);
-    return false;
+    return notDeleted;
   }
   if (!S_ISREG(entry.st_mode) && !S_ISLNK(entry.st_mode)) {
     emit failed(u"Only files can be permanently deleted"_s);
-    return false;
+    return notDeleted;
   }
   // Resolve only the basename through the validated directory descriptor.
   // Changing an ancestor symlink after open cannot redirect this removal.
   if (::unlinkat(directory, encodedName.constData(), 0) != 0) {
     emit failed(u"Could not permanently delete this file: %1"_s.arg(QString::fromLocal8Bit(std::strerror(errno))));
-    return false;
+    return notDeleted;
   }
   // The sidecars the prompt captured, through the same descriptor, and only
   // while each is still the file it was then.
@@ -1260,10 +1269,7 @@ bool ActionLauncher::deleteCapturedPermanently(const QVariantMap& target) {
       left.append(sidecarName);
     }
   }
-  if (!left.isEmpty()) {
-    emit failed(u"Deleted the file, but its sidecar is still there: %1"_s.arg(left.join(u", "_s)));
-  }
-  return true;
+  return {{u"deleted"_s, true}, {u"sidecarsLeft"_s, left}};
 }
 
 bool ActionLauncher::deletePermanently(const QString& path) {

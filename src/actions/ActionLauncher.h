@@ -121,6 +121,10 @@ public:
   Q_INVOKABLE QVariantMap capturePermanentDelete(const QString& path,
                                                  const QString& expectedMediaPath = {});
   Q_INVOKABLE bool deleteCapturedPermanently(const QVariantMap& target);
+  // The same, for a caller that reports the result itself: "deleted" says
+  // whether the file went, and "sidecarsLeft" names the captured sidecars
+  // still there after it did. Only a file that stays is reported by failed.
+  Q_INVOKABLE QVariantMap deleteCaptured(const QVariantMap& target);
 
   // Rename in place without letting the user accidentally change the media
   // extension or overwrite another file. The map contains ok, path, fileName,
