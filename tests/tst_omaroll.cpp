@@ -5735,6 +5735,47 @@ private slots:
     QCOMPARE(settings.albumItemCount(QStringLiteral("Album")), 1);
   }
 
+  // The member moved, and the scan saw it at its new name, but it cannot be
+  // read by the time it is checked: the file now at the old path may be a
+  // different picture, so it does not take the member's place.
+  void aMovedMemberThatCannotBeReadDoesNotLetAReplacementIn() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       dir.filePath(QStringLiteral("profile")));
+    const auto restoreProfile = qScopeGuard([this] {
+      QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                         m_scratch.filePath(QStringLiteral("config")));
+    });
+    const QString path = dir.filePath(QStringLiteral("original.bmp"));
+    const QString aside = dir.filePath(QStringLiteral("aside.bmp"));
+    const auto write = [](const QString& name, const QByteArray& bytes) {
+      QFile file(name);
+      return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+    };
+    const auto scan = [&] {
+      return CaptureScanner::scan({{dir.path(), 1, CaptureRecord::Picture, CaptureRecord::Video}});
+    };
+    QVERIFY(write(path, QByteArray(100, 'a')));
+    AppSettings settings;
+    QVERIFY(settings.createAlbum(QStringLiteral("Album")));
+    QVERIFY(settings.addToAlbum(QStringLiteral("Album"), {path}));
+    QVERIFY(settings.createTag(QStringLiteral("Tag")));
+    QVERIFY(settings.addTag(QStringLiteral("Tag"), {path}));
+    settings.reconcileAlbums(scan());
+    settings.reconcileTags(scan());
+
+    QVERIFY(QFile::rename(path, aside));
+    QVERIFY(write(path, QByteArray(400, 'd')));
+    const auto records = scan();
+    QVERIFY(QFile::remove(aside));
+    settings.reconcileAlbums(records);
+    settings.reconcileTags(records);
+    QVERIFY(!settings.albumPaths(QStringLiteral("Album")).contains(path));
+    QVERIFY(!settings.tagPaths(QStringLiteral("Tag")).contains(path));
+    QCOMPARE(settings.albumItemCount(QStringLiteral("Album")), 1);
+  }
+
   void unchangedCollectionsDoNotReadFingerprints() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

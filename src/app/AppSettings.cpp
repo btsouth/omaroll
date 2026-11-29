@@ -2282,7 +2282,9 @@ QList<bool> AppSettings::reconcileCollectionMaps(const QList<QMap<QString, QList
       const bool sameFilesystem = candidate.device == entry.device;
       if (sameFilesystem && candidate.inode != entry.inode) continue;
       if (++read > 128) return true;
-      if (identityFor(candidate.path).fingerprint == entry.fingerprint) return true;
+      // One that cannot be read now may well be the old file.
+      const AlbumEntry found = identityFor(candidate.path);
+      if (!found.resolved || found.fingerprint == entry.fingerprint) return true;
     }
     return false;
   };
