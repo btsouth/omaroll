@@ -375,7 +375,7 @@ FocusScope {
     // Both views send their keys here. Arrows, vim keys, the page keys and
     // Home/End move the current tile, with Shift extending the selection.
     // Single-letter action keys live in Main so they work whether or not the
-    // grid has focus.
+    // grid has focus, except from the sidebar, where they are off.
     function handleKey(event) {
         if (root.Window.window) root.Window.window.keyboardNavigation = true
         Captures.commitPendingSearch()

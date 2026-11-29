@@ -69,6 +69,15 @@ ApplicationWindow {
                                       || editorChooser.visible || folderDropConfirm.visible
                                       || launchRestore.visible
     readonly property bool anySheetOpen: modalOpen || detail.visible
+    // The keyboard is in the sidebar, whose rows are albums, tags, dates and
+    // folders. A file key pressed there must not act on whichever tile is
+    // current in the grid: Shift+Del would delete a file nobody is looking at.
+    readonly property bool sidebarFocused: {
+        for (let item = activeFocusItem; item; item = item.parent) {
+            if (item === folderSidebar) return true
+        }
+        return false
+    }
     // A text field or editor has the keyboard: an inline rename, a field in
     // a sheet or popup. Letters with Alt belong to it, not the library.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.cursorPosition !== undefined
@@ -788,8 +797,15 @@ ApplicationWindow {
             return
         }
         permanentConfirm.paths = targets
-        permanentConfirm.title = targets.length === 1 ? "Permanently delete this file?"
-                                 : "Permanently delete " + targets.length + " files?"
+        // The .xmp sidecars captured with them are deleted too.
+        let sidecars = 0
+        for (const target of targets) sidecars += target.deletion.sidecars.length
+        permanentConfirm.title = targets.length === 1
+                                 ? (sidecars > 0 ? "Permanently delete this file and its sidecar?"
+                                                 : "Permanently delete this file?")
+                                 : "Permanently delete " + targets.length + " files"
+                                   + (sidecars > 0 ? " and " + (sidecars === 1 ? "a sidecar" : sidecars + " sidecars") : "")
+                                   + "?"
         const names = targets.slice(0, 3).map(function(target) { return target.path.substring(target.path.lastIndexOf("/") + 1) })
         permanentConfirm.detail = "This skips Trash and cannot be undone.\n\n"
                                  + (targets.length === 1 ? targets[0].path : names.join("\n")
@@ -2758,88 +2774,88 @@ ApplicationWindow {
     // Shortcuts. All disabled while a sheet is open, which owns its own keys.
     Shortcut {
         sequences: ShortcutCatalog.sequence("library", "copy-path")
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("copy-path", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("matte")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("matte", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("corrections")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("corrections", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("correctionsbatch")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("correctionsbatch", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("compare")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("compare", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("trim")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("trim", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("play")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("play", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("annotate")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("annotate", root.currentPath())
     }
     Shortcut {
         sequences: ShortcutCatalog.sequence("library", "develop")
-        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive
+        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive && !root.sidebarFocused
         onActivated: root.perform("develop", root.currentPath())
     }
     Shortcut {
         sequences: ShortcutCatalog.sequence("library", "choose-editor")
-        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive
+        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive && !root.sidebarFocused
         onActivated: root.perform("choose-editor", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("ocr")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("ocr", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("export")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: library.checkedCount > 0
                      ? root.openExport(library.checkedPaths())
                      : root.perform("export", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("rename")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("rename", root.currentPath())
     }
     // With a selection, the keys that have a bulk form act on all of it, as
     // the header buttons and a drag do; otherwise on the highlighted tile.
     Shortcut {
         sequences: [Registry.shortcutFor("copy")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: library.checkedCount > 0 ? Actions.copyUris(library.checkedPaths())
                                               : root.perform("copy", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("send")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: library.checkedCount > 0 ? Registry.runBatch("send", library.checkedPaths())
                                               : root.perform("send", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("favorite")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: library.checkedCount > 0 ? root.markChecked("favorite")
                                               : root.perform("favorite", root.currentPath())
     }
@@ -2853,7 +2869,7 @@ ApplicationWindow {
     Shortcut {
         sequences: ShortcutCatalog.sequence("library", "delete")
         autoRepeat: false
-        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive
+        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive && !root.sidebarFocused
         onActivated: root.requestPermanentDelete(library.checkedCount > 0
                       ? library.checkedPaths() : [root.currentPath()])
     }
@@ -2861,18 +2877,18 @@ ApplicationWindow {
     // Modified keys are not swallowed by the search field, so guard it.
     Shortcut {
         sequences: [Registry.shortcutFor("hide")]
-        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive
+        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive && !root.sidebarFocused
         onActivated: library.checkedCount > 0 ? root.markChecked("hide")
                                               : root.perform("hide", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("files")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("files", root.currentPath())
     }
     Shortcut {
         sequences: [Registry.shortcutFor("open-with")]
-        enabled: !root.anySheetOpen && !root.popupOpen
+        enabled: !root.anySheetOpen && !root.popupOpen && !root.sidebarFocused
         onActivated: root.perform("open-with", root.currentPath())
     }
     Shortcut {
@@ -2908,7 +2924,7 @@ ApplicationWindow {
             required property int index
             Shortcut {
                 sequences: [ShortcutCatalog.sequence("library", "rating")[ratingKey.index]]
-                enabled: !root.modalOpen && !root.popupOpen && !filters.searchActive
+                enabled: !root.modalOpen && !root.popupOpen && !filters.searchActive && !root.sidebarFocused
                 onActivated: root.rate(ratingKey.index)
             }
         }
@@ -2917,7 +2933,7 @@ ApplicationWindow {
     // field taking the keyboard.
     Shortcut {
         sequences: ShortcutCatalog.sequence("library", "organize")
-        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive && !root.typing
+        enabled: !root.anySheetOpen && !root.popupOpen && !filters.searchActive && !root.typing && !root.sidebarFocused
         onActivated: root.openOrganize()
     }
     Shortcut {

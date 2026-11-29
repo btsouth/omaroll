@@ -1,5 +1,6 @@
 #include "library/MediaInspector.h"
 #include "library/EmbeddedMetadata.h"
+#include "library/MagickProbe.h"
 #include "sources/CameraRaw.h"
 #include "sources/CaptureScanner.h"
 
@@ -116,7 +117,7 @@ MediaInspector::MediaInspector(QObject* parent) : QObject(parent) {}
 
 MediaInspector::~MediaInspector() {
   if (m_process && m_process->state() != QProcess::NotRunning) {
-    m_process->kill();
+    MagickProbe::stop(m_process);
     m_process->waitForFinished(1000);
   }
 }
@@ -128,9 +129,7 @@ void MediaInspector::cancelCurrent() {
   QProcess* previous = m_process;
   m_process = nullptr;
   disconnect(previous, nullptr, this, nullptr);
-  if (previous->state() != QProcess::NotRunning) {
-    previous->kill();
-  }
+  MagickProbe::stop(previous);
   connect(previous, &QProcess::finished, previous, &QObject::deleteLater);
   if (previous->state() == QProcess::NotRunning) {
     previous->deleteLater();
@@ -194,12 +193,39 @@ void MediaInspector::inspect(const QString& path, bool video) {
     return;
   }
 
+  const QString suffix = CaptureScanner::mediaSuffix(path);
+  setLoading(true);
+  if (video) {
+    startProcess(program, path, true, suffix, {});
+    return;
+  }
+  // ImageMagick is told which coder reads the file, so it never picks one
+  // from the contents. Finding it reads the file's first bytes, on a worker.
+  const quint64 generation = m_generation;
+  QtConcurrent::run([path, suffix] { return MagickProbe::coderFor(path, suffix); })
+      .then(this, [this, generation, program, path, suffix](const QString& coder) {
+        if (generation != m_generation) return;
+        if (!coder.isEmpty()) {
+          startProcess(program, path, false, suffix, coder);
+          return;
+        }
+        // A vector picture is not handed to ImageMagick; its format is its name.
+        if (suffix == u"svg" || suffix == u"svgz") {
+          m_lines = {QStringLiteral("SVG")};
+          emit detailsChanged();
+        }
+        setLoading(false);
+      });
+}
+
+void MediaInspector::startProcess(const QString& program, const QString& path, bool video,
+                                  const QString& suffix, const QString& coder) {
   auto* process = new QProcess(this);
   m_process = process;
   const quint64 generation = m_generation;
-  const QString suffix = CaptureScanner::mediaSuffix(path);
   process->setProcessChannelMode(QProcess::SeparateChannels);
-  setLoading(true);
+  // Its own session, so the timeout also stops anything the tool started.
+  MagickProbe::isolate(process);
 
   connect(process, &QProcess::finished, this,
           [this, process, generation, video, suffix](int exitCode,
@@ -249,13 +275,10 @@ void MediaInspector::inspect(const QString& path, bool video) {
         "%[EXIF:GPSLatitude]\n%[EXIF:GPSLatitudeRef]\n%[EXIF:GPSLongitude]\n%[EXIF:GPSLongitudeRef]\n");
     process->start(program, {QStringLiteral("identify"), QStringLiteral("-ping"),
                              QStringLiteral("-quiet"),
-                             QStringLiteral("-format"), format, path});
+                             QStringLiteral("-format"), format,
+                             MagickProbe::argument(coder, path)});
   }
-  QTimer::singleShot(kInspectTimeoutMs, process, [process] {
-    if (process->state() != QProcess::NotRunning) {
-      process->kill();
-    }
-  });
+  QTimer::singleShot(kInspectTimeoutMs, process, [process] { MagickProbe::stop(process); });
 }
 
 QStringList MediaInspector::parseImage(const QByteArray& output) {

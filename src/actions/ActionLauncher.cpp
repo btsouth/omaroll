@@ -1174,12 +1174,30 @@ QVariantMap ActionLauncher::capturePermanentDelete(const QString& path,
     emit failed(u"Only files can be permanently deleted"_s);
     return {};
   }
+  // Its .xmp sidecars go with it, as they do to the Trash: left behind, their
+  // keywords and rating would attach to the next file given this name. Each
+  // is bound to this folder and to the file it is now, like the picture.
+  QVariantList sidecars;
+  for (const QString& sidecar : sidecarFiles(info.absoluteFilePath())) {
+    const QFileInfo side(sidecar);
+    struct stat sideInfo {};
+    if (side.dir().canonicalPath() != parent ||
+        ::fstatat(directory, QFile::encodeName(side.fileName()).constData(), &sideInfo,
+                  AT_SYMLINK_NOFOLLOW) != 0 ||
+        !S_ISREG(sideInfo.st_mode)) {
+      continue;
+    }
+    sidecars.append(QVariantMap{{u"name"_s, side.fileName()},
+                                {u"device"_s, QString::number(qulonglong(sideInfo.st_dev))},
+                                {u"inode"_s, QString::number(qulonglong(sideInfo.st_ino))}});
+  }
   // Strings preserve 64-bit filesystem identities across QML's JS numbers.
   return {{u"parent"_s, parent}, {u"name"_s, info.fileName()},
           {u"parentDevice"_s, QString::number(qulonglong(parentInfo.st_dev))},
           {u"parentInode"_s, QString::number(qulonglong(parentInfo.st_ino))},
           {u"device"_s, QString::number(qulonglong(entry.st_dev))},
-          {u"inode"_s, QString::number(qulonglong(entry.st_ino))}};
+          {u"inode"_s, QString::number(qulonglong(entry.st_ino))},
+          {u"sidecars"_s, sidecars}};
 }
 
 bool ActionLauncher::deleteCapturedPermanently(const QVariantMap& target) {
@@ -1215,6 +1233,30 @@ bool ActionLauncher::deleteCapturedPermanently(const QVariantMap& target) {
   if (::unlinkat(directory, encodedName.constData(), 0) != 0) {
     emit failed(u"Could not permanently delete this file: %1"_s.arg(QString::fromLocal8Bit(std::strerror(errno))));
     return false;
+  }
+  // The sidecars the prompt captured, through the same descriptor, and only
+  // while each is still the file it was then.
+  QStringList left;
+  for (const QVariant& value : target.value(u"sidecars"_s).toList()) {
+    const QVariantMap sidecar = value.toMap();
+    const QString sidecarName = sidecar.value(u"name"_s).toString();
+    if (sidecarName.isEmpty() || sidecarName.contains(QLatin1Char('/')) || sidecarName == u"." ||
+        sidecarName == u"..") {
+      continue;
+    }
+    const QByteArray encodedSidecar = QFile::encodeName(sidecarName);
+    struct stat sideInfo {};
+    // Already gone is the result that was asked for.
+    if (::fstatat(directory, encodedSidecar.constData(), &sideInfo, AT_SYMLINK_NOFOLLOW) != 0) continue;
+    if (!S_ISREG(sideInfo.st_mode) ||
+        QString::number(qulonglong(sideInfo.st_dev)) != sidecar.value(u"device"_s).toString() ||
+        QString::number(qulonglong(sideInfo.st_ino)) != sidecar.value(u"inode"_s).toString() ||
+        ::unlinkat(directory, encodedSidecar.constData(), 0) != 0) {
+      left.append(sidecarName);
+    }
+  }
+  if (!left.isEmpty()) {
+    emit failed(u"Deleted the file, but its sidecar is still there: %1"_s.arg(left.join(u", "_s)));
   }
   return true;
 }

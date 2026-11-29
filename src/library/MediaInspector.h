@@ -65,6 +65,9 @@ signals:
 private:
   void cancelCurrent();
   void setLoading(bool loading);
+  // |coder| names the ImageMagick coder a picture is read with.
+  void startProcess(const QString& program, const QString& path, bool video,
+                    const QString& suffix, const QString& coder);
 
   QString m_path;
   QStringList m_lines;

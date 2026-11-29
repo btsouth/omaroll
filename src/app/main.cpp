@@ -822,8 +822,16 @@ int main(int argc, char* argv[]) {
   // Declared after the engine, so every window goes before it does.
   std::unique_ptr<LibraryWindow> libraryWindow;
   QObject::connect(&application, &QCoreApplication::aboutToQuit, &application,
-                   [&libraryWindow, thumbnailProvider, matteProvider, editProvider, pdfProvider, rawProvider,
-                    largeProvider] {
+                   [&libraryWindow, &instance, &settings, thumbnailProvider, matteProvider, editProvider,
+                    pdfProvider, rawProvider, largeProvider] {
+                     // Nothing answers the instance endpoint from here on, and
+                     // the drain below can take as long as a batch of saves or
+                     // a stalled disk does. Settings go to disk and the
+                     // endpoint is given up first, so opening Omaroll again
+                     // starts a new instance instead of waiting on this one
+                     // and failing.
+                     settings.sync();
+                     instance.release();
                      if (libraryWindow) libraryWindow->requestStop();
                      thumbnailProvider->shutdown();
                      matteProvider->shutdown();

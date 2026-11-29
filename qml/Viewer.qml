@@ -1217,6 +1217,9 @@ ApplicationWindow {
         permanentConfirm.path = entry
         permanentConfirm.target = target
         permanentConfirm.viewedPath = viewedPath
+        // An .xmp sidecar beside it is deleted with it.
+        permanentConfirm.title = target.sidecars.length > 0 ? "Permanently delete this file and its sidecar?"
+                                                            : "Permanently delete this file?"
         permanentConfirm.detail = "This skips Trash and cannot be undone.\n\n" + entry
         permanentConfirm.open()
     }

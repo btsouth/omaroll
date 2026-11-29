@@ -1679,9 +1679,29 @@ int AppSettings::deleteTag(const QString& name) {
 }
 
 bool AppSettings::renameTag(const QString& oldName, const QString& newName) {
-  const QString target = normalizedTagName(newName);
+  QString target = normalizedTagName(newName);
   if (target.isEmpty() || target == oldName) {
     return false;
+  }
+  // A parent that exists keeps its spelling, as creating a tag under it does:
+  // "Animals/cat" beside a tag "animals" would otherwise add a second parent
+  // that differs only in case, and files would split between the two.
+  {
+    QStringList segments = target.split(QLatin1Char('/'));
+    const QString leaf = segments.takeLast();
+    QString parent;
+    for (const QString& segment : std::as_const(segments)) {
+      QString level = (parent.isEmpty() ? QString() : parent + QLatin1Char('/')) + segment;
+      for (const QString& existing : m_tags.keys()) {
+        if (existing.compare(level, Qt::CaseInsensitive) == 0) {
+          level = existing;
+          break;
+        }
+      }
+      parent = level;
+    }
+    target = (parent.isEmpty() ? QString() : parent + QLatin1Char('/')) + leaf;
+    if (target == oldName) return false;
   }
   // Renaming a tag into its own subtree would make the move ambiguous.
   if (tagIsUnder(target, oldName)) {
@@ -2245,6 +2265,26 @@ QList<bool> AppSettings::reconcileCollectionMaps(const QList<QMap<QString, QList
     candidates.append({record.path, record.bytes, record.modified, device, inode});
   }
 
+  // Whether the file |entry| was resolved to now sits at another scanned
+  // path: the same inode there, or the same bytes on another filesystem,
+  // where a move cannot keep the inode. A copy on the same filesystem is not
+  // a move, so a file edited after a backup copy was made stays a member.
+  // Uncertain counts as moved.
+  const auto movedElsewhere = [&](const AlbumEntry& entry) {
+    QList<int> possible = byInode.values(entry.inode);
+    possible += bySize.values(entry.bytes);
+    int read = 0;
+    for (int index : std::as_const(possible)) {
+      const Candidate& candidate = candidates.at(index);
+      if (candidate.path == entry.path || candidate.bytes != entry.bytes) continue;
+      const bool sameFilesystem = candidate.device == entry.device;
+      if (sameFilesystem && candidate.inode != entry.inode) continue;
+      if (++read > 128) return true;
+      if (identityFor(candidate.path).fingerprint == entry.fingerprint) return true;
+    }
+    return false;
+  };
+
   for (qsizetype map = 0; map < maps.size(); ++map) {
   bool persistedChange = false;
   bool resolutionChange = false;
@@ -2283,10 +2323,17 @@ QList<bool> AppSettings::reconcileCollectionMaps(const QList<QMap<QString, QList
         // Continuous same-path, same-device/inode edits keep membership.
         // A replacement or a previously unavailable entry must still match
         // content; an inode alone cannot establish that it is the old file.
-        if (current.resolved &&
+        bool same = current.resolved &&
             (entry.fingerprint.isEmpty() || current.fingerprint == entry.fingerprint ||
              (wasResolved && entry.device != 0 && entry.inode != 0 &&
-              current.device == entry.device && current.inode == entry.inode))) {
+              current.device == entry.device && current.inode == entry.inode));
+        // An editor that saves by writing a new file and renaming it over the
+        // old one (Pinta, GIMP, exiftool) leaves a new inode and new bytes at
+        // a path that held the member one scan ago. That is still the member,
+        // unless this scan shows the old file somewhere else: then the two
+        // were swapped, and the path holds a different picture.
+        if (!same && current.resolved && wasResolved) same = !movedElsewhere(entry);
+        if (same) {
           persistedChange = persistedChange || entry.bytes != current.bytes ||
               entry.modified != current.modified || entry.fingerprint != current.fingerprint ||
               entry.device != current.device || entry.inode != current.inode;

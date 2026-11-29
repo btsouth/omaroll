@@ -9872,6 +9872,91 @@ private slots:
     QVERIFY(!item("permanentConfirm")->isVisible());
   }
 
+  void fileKeysStayOutOfTheSidebar() {
+    // The grid's current tile is a file nobody is looking at while the
+    // keyboard is on an album, a tag or a folder.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("not looked at.png"));
+    QImage picture(200, 150, QImage::Format_RGB32);
+    picture.fill(Qt::blue);
+    QVERIFY(picture.save(path));
+    m_captures->addExtraFiles({path});
+    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(path) >= 0, 10000);
+    m_settings->setConfirmPermanentDelete(false);
+    const auto restore = qScopeGuard([&] {
+      m_settings->setConfirmPermanentDelete(true);
+      m_settings->setShowFolderSidebar(false);
+      m_settings->setFavorite({path}, false);
+      item("library")->forceActiveFocus();
+    });
+    m_settings->setShowFolderSidebar(true);
+    QTRY_VERIFY(item("folderSidebar")->isVisible());
+    item("library")->setProperty("currentIndex", m_library->rowOf(path));
+    QVERIFY(!prop("sidebarFocused").toBool());
+    QVERIFY(QMetaObject::invokeMethod(item("folderSidebar"), "focusTree"));
+    QTRY_VERIFY(prop("sidebarFocused").toBool());
+
+    QTest::keyClick(m_window, Qt::Key_Delete, Qt::ShiftModifier);
+    QTest::keyClick(m_window, Qt::Key_V);
+    QTest::keyClick(m_window, Qt::Key_H, Qt::ControlModifier);
+    QCoreApplication::processEvents();
+    QVERIFY(QFile::exists(path));
+    QVERIFY(!item("permanentConfirm")->isVisible());
+    QVERIFY(!m_settings->isFavorite(path));
+    QVERIFY(!m_settings->isHidden(path));
+    QVERIFY(prop("sidebarFocused").toBool());
+
+    // Back on the grid the same keys act on the tile.
+    item("library")->forceActiveFocus();
+    QTRY_VERIFY(!prop("sidebarFocused").toBool());
+    QCOMPARE(item("library")->property("currentIndex").toInt(), m_library->rowOf(path));
+    QTest::keyClick(m_window, Qt::Key_V);
+    QTRY_VERIFY(m_settings->isFavorite(path));
+    QTest::keyClick(m_window, Qt::Key_Delete, Qt::ShiftModifier);
+    QTRY_VERIFY(!QFile::exists(path));
+  }
+
+  void kMovesUpInTheGridAndCompareHasItsOwnKey() {
+    QQuickItem* grid = item("library");
+    QQuickItem* compare = item("compareSheet");
+    const auto current = [&] { return grid->property("currentIndex").toInt(); };
+    // Where Up goes from the last tile.
+    QTest::keyClick(m_window, Qt::Key_End);
+    const int last = current();
+    QVERIFY(last > 0);
+    QTest::keyClick(m_window, Qt::Key_Up);
+    const int above = current();
+    QVERIFY2(above < last, "The library fixture needs more than one row of tiles");
+
+    // K goes to the same tile, and opens nothing.
+    QTest::keyClick(m_window, Qt::Key_End);
+    QCOMPARE(current(), last);
+    QTest::keyClick(m_window, Qt::Key_K);
+    QCOMPARE(current(), above);
+    QVERIFY(!compare->isVisible());
+    // With a selection too, where K used to open Compare.
+    QStringList images;
+    for (int row = 0; row < m_library->rowCount() && images.size() < 2; ++row) {
+      if (!m_library->isVideoAt(row) && !m_library->isDocumentAt(row)) images.append(pathAt(row));
+    }
+    QCOMPARE(images.size(), 2);
+    const auto cleanup = qScopeGuard([&] {
+      if (compare->isVisible()) invoke("dismissTopLayer");
+      QMetaObject::invokeMethod(grid, "clearChecked");
+    });
+    for (const QString& image : images) QMetaObject::invokeMethod(grid, "toggleChecked", Q_ARG(QVariant, image));
+    QTest::keyClick(m_window, Qt::Key_End);
+    QTest::keyClick(m_window, Qt::Key_K);
+    QCOMPARE(current(), above);
+    QVERIFY(!compare->isVisible());
+
+    // Compare is on U.
+    QTest::keyClick(m_window, Qt::Key_U);
+    QTRY_VERIFY(compare->isVisible());
+    QCOMPARE(compare->property("paths").value<QJSValue>().toVariant().toStringList().size(), 2);
+  }
+
   void videoRenderKeepsADecodedFrameVisible() {
     QVERIFY(QMetaObject::invokeMethod(m_window, "openViewForRender",
                                       Q_ARG(QVariant, QStringLiteral("video"))));

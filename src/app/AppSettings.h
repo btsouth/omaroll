@@ -433,6 +433,9 @@ public:
   // Waits for snapshot writes still running on the worker, and applies the
   // launch check if it has finished.
   void flushBackups();
+  // Writes settings still held in memory, for a process that is about to
+  // stop being the running instance.
+  void sync() { syncOrganization(); }
   // How long after the last organization change today's snapshot is taken
   // again. Tests shorten it.
   void setBackupRefreshDelay(int milliseconds) { m_snapshotRefreshDelay = milliseconds; }

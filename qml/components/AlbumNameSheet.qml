@@ -49,7 +49,8 @@ Item {
                 errorMessage = Settings.organizationError || root.whyNot(name)
                 return
             }
-            root.saved(name, 0, mode + "Rename")
+            // A parent that already existed keeps its own spelling.
+            root.saved(mode === "tag" ? (Settings.existingTag(name) || name) : name, 0, mode + "Rename")
             root.close()
             return
         }
