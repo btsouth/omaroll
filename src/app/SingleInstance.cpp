@@ -304,25 +304,25 @@ SingleInstance::Result SingleInstance::claimOrNotify(const QStringList& paths, b
   // be made either. Run without single-instance rather than exit with
   // nothing on screen, unless an owner can still be reached.
   const bool lockUnavailable = !ownsLock && m_lock->error() != QLockFile::LockFailedError;
-  if (ownsLock) {
-    // An app running before an upgrade has no ownership lock or ACK protocol.
-    // Never remove its endpoint or start a second settings-writing instance.
-    for (const Legacy& older : std::as_const(m_legacy)) {
-      // Not there, or somebody else's: nothing of ours is running behind it.
-      if (endpointOwner(older.name) != Endpoint::Own) continue;
-      QLocalSocket legacy;
-      legacy.connectToServer(older.name);
-      if (legacy.waitForConnected(1000)) {
-        if (!ownPeer(legacy)) continue;
-        const Result result = forward(legacy, frame, older.closeAccepts);
-        m_lock->unlock();
-        return result;
-      }
-      if (!missingEndpoint(legacy.error())) {
-        qWarning() << "omaroll: could not contact the older running instance:" << legacy.errorString();
-        m_lock->unlock();
-        return Result::Error;
-      }
+  // An app running before an upgrade has no ownership lock or ACK protocol.
+  // Never remove its endpoint or start a second settings-writing instance.
+  // It holds none of this version's locks either, so a launch that finds the
+  // lock taken (by another launch forwarding to it, say) looks for it too.
+  for (const Legacy& older : std::as_const(m_legacy)) {
+    // Not there, or somebody else's: nothing of ours is running behind it.
+    if (endpointOwner(older.name) != Endpoint::Own) continue;
+    QLocalSocket legacy;
+    legacy.connectToServer(older.name);
+    if (legacy.waitForConnected(1000)) {
+      if (!ownPeer(legacy)) continue;
+      const Result result = forward(legacy, frame, older.closeAccepts);
+      if (ownsLock) m_lock->unlock();
+      return result;
+    }
+    if (!missingEndpoint(legacy.error())) {
+      qWarning() << "omaroll: could not contact the older running instance:" << legacy.errorString();
+      if (ownsLock) m_lock->unlock();
+      return Result::Error;
     }
   }
 

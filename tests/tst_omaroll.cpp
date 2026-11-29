@@ -1316,6 +1316,18 @@ private slots:
     QTRY_VERIFY(upgraded.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
     QCOMPARE(upgraded.get(), SingleInstance::Result::Forwarded);
     QCOMPARE(requests, 1);
+    // Also while another launch holds this version's lock as it forwards
+    // there: that launch never publishes an endpoint to wait on.
+    {
+      QLockFile busy(runtime.filePath(QStringLiteral("omaroll-") + older.section(QLatin1Char('-'), 2).left(32) +
+                                      QStringLiteral(".lock")));
+      busy.setStaleLockTime(0);
+      QVERIFY(busy.tryLock());
+      auto alongside = notifyInstance({});
+      QTRY_VERIFY(alongside.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
+      QCOMPARE(alongside.get(), SingleInstance::Result::Forwarded);
+      QCOMPARE(requests, 2);
+    }
 
     // The same socket made by another account is left alone: the launch
     // becomes the instance, and nothing is sent to it.
@@ -1323,7 +1335,7 @@ private slots:
     SingleInstance launch;
     QCOMPARE(launch.claimOrNotify({QStringLiteral("/home/me/private.png")}), SingleInstance::Result::Primary);
     QTest::qWait(50);
-    QCOMPARE(requests, 1);
+    QCOMPARE(requests, 2);
   }
 
   void singleInstanceNeverForwardsToAnotherUsersEndpoint() {
