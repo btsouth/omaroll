@@ -80,7 +80,6 @@
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQmlIncubationController>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -1049,14 +1048,13 @@ private slots:
     m_pdfs->shutdown();
     m_raws->shutdown();
     m_large->shutdown();
-    // An asynchronous Loader or delegate still incubating when the engine is
-    // deleted takes the object tree it was building with it: LeakSanitizer
-    // reports the whole window under Qt 6.12.1. Let it finish first.
-    if (QQmlIncubationController* incubation = m_engine->incubationController()) {
-      QTRY_COMPARE_WITH_TIMEOUT(incubation->incubatingObjectCount(), 0, 10000);
-    }
     delete m_engine;
     m_engine = nullptr;
+    // A view with reuseItems drains its delegate pool with deleteLater as it
+    // goes. Pooled rows have no parent, so nothing else deletes them, and no
+    // event loop runs after this to do it: LeakSanitizer then reports them
+    // and every tile in them.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     // The storyboards are gone; their workers finish saving before the
     // cache and the pools go away.
     Storyboard::shutdown();
