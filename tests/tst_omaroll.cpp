@@ -14460,6 +14460,17 @@ private slots:
     QVERIFY(!QFileInfo(sidecar).isSymLink());
     QCOMPARE(readFile(kept), QByteArray("<x:xmpmeta/>"));
     QCOMPARE(failed.size(), 1);
+
+    // One that could not be looked up is not known to be gone, and is said.
+    QVERIFY(writeFile(photo, "picture"));
+    QVariantMap unreadable = launcher.capturePermanentDelete(photo);
+    unreadable.insert(QStringLiteral("sidecars"),
+                      QVariantList{QVariantMap{{QStringLiteral("name"), QString(300, QLatin1Char('x'))},
+                                               {QStringLiteral("device"), QStringLiteral("1")},
+                                               {QStringLiteral("inode"), QStringLiteral("1")}}});
+    QVERIFY(launcher.deleteCapturedPermanently(unreadable));
+    QVERIFY(!QFile::exists(photo));
+    QCOMPARE(failed.size(), 2);
   }
 
   void permanentDeleteAnchorsTheParentAndRefusesReplacedEntries() {

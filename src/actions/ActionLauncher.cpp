@@ -1247,8 +1247,12 @@ bool ActionLauncher::deleteCapturedPermanently(const QVariantMap& target) {
     }
     const QByteArray encodedSidecar = QFile::encodeName(sidecarName);
     struct stat sideInfo {};
-    // Already gone is the result that was asked for.
-    if (::fstatat(directory, encodedSidecar.constData(), &sideInfo, AT_SYMLINK_NOFOLLOW) != 0) continue;
+    // Already gone is the result that was asked for. A lookup that failed
+    // otherwise does not show that it is gone.
+    if (::fstatat(directory, encodedSidecar.constData(), &sideInfo, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (errno != ENOENT) left.append(sidecarName);
+      continue;
+    }
     if ((!S_ISREG(sideInfo.st_mode) && !S_ISLNK(sideInfo.st_mode)) ||
         QString::number(qulonglong(sideInfo.st_dev)) != sidecar.value(u"device"_s).toString() ||
         QString::number(qulonglong(sideInfo.st_ino)) != sidecar.value(u"inode"_s).toString() ||
