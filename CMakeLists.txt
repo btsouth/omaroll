@@ -70,6 +70,8 @@ add_library(omaroll_core STATIC
   src/library/DuplicateIndex.h
   src/library/HashCache.cpp
   src/library/HashCache.h
+  src/library/MagickProbe.cpp
+  src/library/MagickProbe.h
   src/library/MediaInspector.cpp
   src/library/MediaInspector.h
   src/library/SimilarityIndex.cpp

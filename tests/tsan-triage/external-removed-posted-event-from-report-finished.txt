@@ -1,0 +1,41 @@
+The finished callout event of a task, made inside reportFinished (Qt 6.12.1),
+deleted undelivered by removePostedEvents when its receiver is destroyed.
+Seen in CI on #205 (run 46277940257).
+==================
+WARNING: ThreadSanitizer: data race (pid=3131)
+  Write of size 8 at 0x72100000c1c0 by main thread:
+    #0 operator delete(void*, unsigned long) <null> (omaroll_search_tests+0x13210f)
+    #1 QCoreApplication::removePostedEvents(QObject*, int) <null> (libQt6Core.so.6+0x18719d)
+    #2 DocumentTextIndex::~DocumentTextIndex() /__w/omaroll/omaroll/src/search/DocumentTextIndex.cpp:107:1 (omaroll_search_tests+0x709cc1)
+    #3 std::default_delete<DocumentTextIndex>::operator()(DocumentTextIndex*) const /usr/bin/../lib64/gcc/x86_64-pc-linux-gnu/16/../../../../include/c++/16/bits/unique_ptr.h:92:2 (omaroll_search_tests+0x1cba6f)
+    #4 std::__uniq_ptr_impl<DocumentTextIndex, std::default_delete<DocumentTextIndex>>::reset(DocumentTextIndex*) /usr/bin/../lib64/gcc/x86_64-pc-linux-gnu/16/../../../../include/c++/16/bits/unique_ptr.h:204:4 (omaroll_search_tests+0x1cb9d0)
+    #5 std::unique_ptr<DocumentTextIndex, std::default_delete<DocumentTextIndex>>::reset(DocumentTextIndex*) /usr/bin/../lib64/gcc/x86_64-pc-linux-gnu/16/../../../../include/c++/16/bits/unique_ptr.h:530:7 (omaroll_search_tests+0x1c7a05)
+    #6 SearchTest::pdfReadsAreBoundedAndFailuresAreRemembered() /__w/omaroll/omaroll/tests/tst_search.cpp:961:11 (omaroll_search_tests+0x17afc7)
+    #7 SearchTest::qt_static_metacall(QObject*, QMetaObject::Call, int, void**) /__w/omaroll/omaroll/build/tsan/omaroll_search_tests_autogen/include/tst_search.moc:162:22 (omaroll_search_tests+0x132c2a)
+    #8 QMetaMethodInvoker::invokeImpl(QMetaMethod, void*, Qt::ConnectionType, long long, void const* const*, char const* const*, QtPrivate::QMetaTypeInterface const* const*) <null> (libQt6Core.so.6+0x19f08d)
+    #9 <null> <null> (libc.so.6+0x27780)
+
+  Previous write of size 8 at 0x72100000c1c0 by thread T4:
+    #0 operator new(unsigned long) <null> (omaroll_search_tests+0x131578)
+    #1 QFutureInterfaceBase::reportFinished() <null> (libQt6Core.so.6+0x37c9c8)
+    #2 QtConcurrent::RunFunctionTaskBase<DocumentTextIndex::Result>::run() /usr/include/qt6/QtConcurrent/qtconcurrentrunbase.h:92:17 (omaroll_search_tests+0x712904)
+    #3 <null> <null> (libQt6Core.so.6+0x2bd1c4)
+
+  Thread T4 'Thread (pooled)' (tid=3143, running) created by main thread at:
+    #0 pthread_create <null> (omaroll_search_tests+0xab1ce)
+    #1 QThread::start(QThread::Priority) <null> (libQt6Core.so.6+0x372374)
+    #2 QtConcurrent::NonPromiseTaskResolver<DocumentTextIndex::processNext()::$_0>::run(std::tuple<DocumentTextIndex::processNext()::$_0>&&, QtConcurrent::TaskStartParameters const&) /usr/include/qt6/QtConcurrent/qtconcurrentstoredfunctioncall.h:180:19 (omaroll_search_tests+0x70e178)
+    #3 auto QtConcurrent::run<DocumentTextIndex::processNext()::$_0>(QThreadPool*, DocumentTextIndex::processNext()::$_0&&) /usr/include/qt6/QtConcurrent/qtconcurrentrun.h:48:12 (omaroll_search_tests+0x70e033)
+    #4 auto QtConcurrent::run<DocumentTextIndex::processNext()::$_0>(DocumentTextIndex::processNext()::$_0&&) /usr/include/qt6/QtConcurrent/qtconcurrentrun.h:65:12 (omaroll_search_tests+0x70b4f8)
+    #5 DocumentTextIndex::processNext() /__w/omaroll/omaroll/src/search/DocumentTextIndex.cpp:233:25 (omaroll_search_tests+0x70b214)
+    #6 DocumentTextIndex::sync() /__w/omaroll/omaroll/src/search/DocumentTextIndex.cpp:220:3 (omaroll_search_tests+0x70920f)
+    #7 DocumentTextIndex::setSearchText(QString const&) /__w/omaroll/omaroll/src/search/DocumentTextIndex.cpp:150:5 (omaroll_search_tests+0x70a84e)
+    #8 SearchTest::pdfReadsAreBoundedAndFailuresAreRemembered() /__w/omaroll/omaroll/tests/tst_search.cpp:956:12 (omaroll_search_tests+0x17a687)
+    #9 SearchTest::qt_static_metacall(QObject*, QMetaObject::Call, int, void**) /__w/omaroll/omaroll/build/tsan/omaroll_search_tests_autogen/include/tst_search.moc:162:22 (omaroll_search_tests+0x132c2a)
+    #10 QMetaMethodInvoker::invokeImpl(QMetaMethod, void*, Qt::ConnectionType, long long, void const* const*, char const* const*, QtPrivate::QMetaTypeInterface const* const*) <null> (libQt6Core.so.6+0x19f08d)
+    #11 <null> <null> (libc.so.6+0x27780)
+
+SUMMARY: ThreadSanitizer: data race (/__w/omaroll/omaroll/build/tsan/omaroll_search_tests+0x13210f) in operator delete(void*, unsigned long)
+tsan-triage: 6 report(s) to fix, 55 known Qt handoff(s) (at most 300)
+##[error]Process completed with exit code 1.
+==================

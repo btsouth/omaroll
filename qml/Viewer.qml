@@ -1217,14 +1217,19 @@ ApplicationWindow {
         permanentConfirm.path = entry
         permanentConfirm.target = target
         permanentConfirm.viewedPath = viewedPath
+        // An .xmp sidecar beside it is deleted with it.
+        permanentConfirm.title = target.sidecars.length > 0 ? "Permanently delete this file and its sidecar?"
+                                                            : "Permanently delete this file?"
         permanentConfirm.detail = "This skips Trash and cannot be undone.\n\n" + entry
         permanentConfirm.open()
     }
 
     function deletePermanently(target, viewedPath) {
-        if (Actions.deleteCapturedPermanently(target)) {
+        const result = Actions.deleteCaptured(target)
+        if (result.deleted) {
             Session.forget(viewedPath)
-            root.say("Permanently deleted")
+            root.say(result.sidecarsLeft.length === 0 ? "Permanently deleted"
+                     : "Permanently deleted, but its sidecar is still there: " + result.sidecarsLeft.join(", "))
         }
     }
 

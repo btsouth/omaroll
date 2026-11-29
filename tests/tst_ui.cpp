@@ -80,6 +80,7 @@
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlIncubationController>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -104,6 +105,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 
 // Twelve seconds of moving pattern with a keyframe every two seconds, so a
@@ -1047,6 +1049,12 @@ private slots:
     m_pdfs->shutdown();
     m_raws->shutdown();
     m_large->shutdown();
+    // An asynchronous Loader or delegate still incubating when the engine is
+    // deleted takes the object tree it was building with it: LeakSanitizer
+    // reports the whole window under Qt 6.12.1. Let it finish first.
+    if (QQmlIncubationController* incubation = m_engine->incubationController()) {
+      QTRY_COMPARE_WITH_TIMEOUT(incubation->incubatingObjectCount(), 0, 10000);
+    }
     delete m_engine;
     m_engine = nullptr;
     // The storyboards are gone; their workers finish saving before the
@@ -6921,7 +6929,7 @@ private slots:
     QVERIFY(duplicatesRow);
     click(duplicatesRow);
     QTRY_VERIFY(m_library->duplicatesOnly());
-    QTRY_VERIFY_WITH_TIMEOUT(!m_duplicates->scanning(), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(m_duplicates->ready() && !m_captures->scanning(), 15000);
 
     // initTestCase deliberately copied alpine-dawn.jpg under an odd filename.
     // The duplicate view finds those two, keeps both files, and groups them.
@@ -9314,7 +9322,10 @@ private slots:
   void keepingOneExactDuplicateMovesOnlyTheOtherCopyToTrash() {
     QVERIFY(QFileInfo::exists(m_oddPath));
     m_library->setDuplicatesOnly(true);
-    QTRY_VERIFY_WITH_TIMEOUT(!m_duplicates->scanning(), 15000);
+    // Not just "not scanning": a model change from the test before leaves a
+    // rescan waiting on its debounce timer, and the groups are stale until it
+    // has run. Ready means active, nothing pending and no scan in flight.
+    QTRY_VERIFY_WITH_TIMEOUT(m_duplicates->ready() && !m_captures->scanning(), 15000);
     const QStringList matchingOriginals = m_duplicates->otherCopies(m_oddPath);
     QVERIFY(!matchingOriginals.isEmpty());
     const QString kept = matchingOriginals.first();
@@ -9847,6 +9858,40 @@ private slots:
     QVERIFY(item("detail")->property("status").toString().contains(QStringLiteral("1 of 2")));
   }
 
+  void permanentDeleteKeepsSayingASidecarStayed() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString photo = dir.filePath(QStringLiteral("with sidecar.png"));
+    const QString sidecar = photo + QStringLiteral(".xmp");
+    QImage picture(200, 150, QImage::Format_RGB32);
+    picture.fill(Qt::blue);
+    QVERIFY(picture.save(photo));
+    {
+      QFile file(sidecar);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      QVERIFY(file.write("<x:xmpmeta/>") > 0);
+    }
+    m_captures->addExtraFiles({photo});
+    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(photo) >= 0, 10000);
+    QVERIFY(QMetaObject::invokeMethod(m_window, "requestPermanentDelete",
+                                     Q_ARG(QVariant, QVariant(QStringList{photo}))));
+    QTRY_VERIFY(item("permanentConfirm")->isVisible());
+    // Another sidecar takes its place behind the prompt, and is kept.
+    const QString replacement = dir.filePath(QStringLiteral("replacement"));
+    {
+      QFile file(replacement);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      QVERIFY(file.write("someone else's") > 0);
+    }
+    QCOMPARE(::rename(QFile::encodeName(replacement).constData(), QFile::encodeName(sidecar).constData()), 0);
+    QTest::keyClick(m_window, Qt::Key_Return);
+    QTRY_VERIFY(!QFile::exists(photo));
+    QVERIFY(QFile::exists(sidecar));
+    const QString status = item("detail")->property("status").toString();
+    QVERIFY2(status.contains(QStringLiteral("Permanently deleted 1 file")), qPrintable(status));
+    QVERIFY2(status.contains(QStringLiteral("with sidecar.png.xmp")), qPrintable(status));
+  }
+
   void permanentDeleteFromAnAliasTileRemovesTheLinkAndKeepsTheOriginal() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -9870,6 +9915,91 @@ private slots:
     QTRY_VERIFY(!QFileInfo(alias).isSymLink());
     QVERIFY(QFile::exists(target));
     QVERIFY(!item("permanentConfirm")->isVisible());
+  }
+
+  void fileKeysStayOutOfTheSidebar() {
+    // The grid's current tile is a file nobody is looking at while the
+    // keyboard is on an album, a tag or a folder.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("not looked at.png"));
+    QImage picture(200, 150, QImage::Format_RGB32);
+    picture.fill(Qt::blue);
+    QVERIFY(picture.save(path));
+    m_captures->addExtraFiles({path});
+    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(path) >= 0, 10000);
+    m_settings->setConfirmPermanentDelete(false);
+    const auto restore = qScopeGuard([&] {
+      m_settings->setConfirmPermanentDelete(true);
+      m_settings->setShowFolderSidebar(false);
+      m_settings->setFavorite({path}, false);
+      item("library")->forceActiveFocus();
+    });
+    m_settings->setShowFolderSidebar(true);
+    QTRY_VERIFY(item("folderSidebar")->isVisible());
+    item("library")->setProperty("currentIndex", m_library->rowOf(path));
+    QVERIFY(!prop("sidebarFocused").toBool());
+    QVERIFY(QMetaObject::invokeMethod(item("folderSidebar"), "focusTree"));
+    QTRY_VERIFY(prop("sidebarFocused").toBool());
+
+    QTest::keyClick(m_window, Qt::Key_Delete, Qt::ShiftModifier);
+    QTest::keyClick(m_window, Qt::Key_V);
+    QTest::keyClick(m_window, Qt::Key_H, Qt::ControlModifier);
+    QCoreApplication::processEvents();
+    QVERIFY(QFile::exists(path));
+    QVERIFY(!item("permanentConfirm")->isVisible());
+    QVERIFY(!m_settings->isFavorite(path));
+    QVERIFY(!m_settings->isHidden(path));
+    QVERIFY(prop("sidebarFocused").toBool());
+
+    // Back on the grid the same keys act on the tile.
+    item("library")->forceActiveFocus();
+    QTRY_VERIFY(!prop("sidebarFocused").toBool());
+    QCOMPARE(item("library")->property("currentIndex").toInt(), m_library->rowOf(path));
+    QTest::keyClick(m_window, Qt::Key_V);
+    QTRY_VERIFY(m_settings->isFavorite(path));
+    QTest::keyClick(m_window, Qt::Key_Delete, Qt::ShiftModifier);
+    QTRY_VERIFY(!QFile::exists(path));
+  }
+
+  void kMovesUpInTheGridAndCompareHasItsOwnKey() {
+    QQuickItem* grid = item("library");
+    QQuickItem* compare = item("compareSheet");
+    const auto current = [&] { return grid->property("currentIndex").toInt(); };
+    // Where Up goes from the last tile.
+    QTest::keyClick(m_window, Qt::Key_End);
+    const int last = current();
+    QVERIFY(last > 0);
+    QTest::keyClick(m_window, Qt::Key_Up);
+    const int above = current();
+    QVERIFY2(above < last, "The library fixture needs more than one row of tiles");
+
+    // K goes to the same tile, and opens nothing.
+    QTest::keyClick(m_window, Qt::Key_End);
+    QCOMPARE(current(), last);
+    QTest::keyClick(m_window, Qt::Key_K);
+    QCOMPARE(current(), above);
+    QVERIFY(!compare->isVisible());
+    // With a selection too, where K used to open Compare.
+    QStringList images;
+    for (int row = 0; row < m_library->rowCount() && images.size() < 2; ++row) {
+      if (!m_library->isVideoAt(row) && !m_library->isDocumentAt(row)) images.append(pathAt(row));
+    }
+    QCOMPARE(images.size(), 2);
+    const auto cleanup = qScopeGuard([&] {
+      if (compare->isVisible()) invoke("dismissTopLayer");
+      QMetaObject::invokeMethod(grid, "clearChecked");
+    });
+    for (const QString& image : images) QMetaObject::invokeMethod(grid, "toggleChecked", Q_ARG(QVariant, image));
+    QTest::keyClick(m_window, Qt::Key_End);
+    QTest::keyClick(m_window, Qt::Key_K);
+    QCOMPARE(current(), above);
+    QVERIFY(!compare->isVisible());
+
+    // Compare is on U.
+    QTest::keyClick(m_window, Qt::Key_U);
+    QTRY_VERIFY(compare->isVisible());
+    QCOMPARE(compare->property("paths").value<QJSValue>().toVariant().toStringList().size(), 2);
   }
 
   void videoRenderKeepsADecodedFrameVisible() {

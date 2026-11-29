@@ -14,7 +14,9 @@
 #include <QTimer>
 #include <QThread>
 
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -43,6 +45,55 @@ bool validToken(const QString& token) {
 
 bool missingEndpoint(QLocalSocket::LocalSocketError error) {
   return error == QLocalSocket::ServerNotFoundError || error == QLocalSocket::ConnectionRefusedError;
+}
+
+// The account every endpoint and peer has to belong to.
+uid_t owner() {
+#ifdef OMAROLL_TESTING
+  if (SingleInstance::s_ownerOverride) return static_cast<uid_t>(*SingleInstance::s_ownerOverride);
+#endif
+  return getuid();
+}
+
+// Where Qt puts a server name: an absolute name as it is, anything else in
+// the temporary directory.
+QString endpointPath(const QString& name) {
+  return QDir::temp().filePath(name);
+}
+
+enum class Endpoint { Absent, Own, Foreign };
+
+// A request carries the paths being opened and the activation token, so it
+// only ever goes to a socket this user made. The temporary directory is
+// shared: another account can listen there under a name it worked out.
+Endpoint endpointOwner(const QString& name) {
+  struct stat info {};
+  if (::lstat(QFile::encodeName(endpointPath(name)).constData(), &info) != 0) return Endpoint::Absent;
+  return info.st_uid == owner() ? Endpoint::Own : Endpoint::Foreign;
+}
+
+// The process listening at the other end runs as this user.
+bool ownPeer(const QLocalSocket& socket) {
+  struct ucred peer {};
+  socklen_t size = sizeof(peer);
+  return ::getsockopt(static_cast<int>(socket.socketDescriptor()), SOL_SOCKET, SO_PEERCRED, &peer,
+                      &size) == 0 &&
+         size == sizeof(peer) && peer.uid == owner();
+}
+
+// The endpoint inside the session's runtime directory, which only this user
+// can enter, or empty when there is none to trust or the path would not fit
+// a socket address.
+QString runtimeEndpoint(const QString& runtime, const QString& identity) {
+  if (runtime.isEmpty()) return {};
+  struct stat info {};
+  if (::lstat(QFile::encodeName(runtime).constData(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+      info.st_uid != getuid() || (info.st_mode & 0077) != 0) {
+    return {};
+  }
+  const QString path = QDir(runtime).filePath(QStringLiteral("omaroll-") + identity.left(32));
+  // Room for the lock file's suffix and Qt's own temporary name beside it.
+  return QFile::encodeName(path).size() + 16 < qsizetype(sizeof(sockaddr_un::sun_path)) ? path : QString();
 }
 
 SingleInstance::Result forward(QLocalSocket& socket, const QByteArray& frame, bool legacy = false) {
@@ -137,21 +188,37 @@ bool SingleInstance::parseFrame(const QByteArray& frame, QStringList& paths, boo
 
 SingleInstance::SingleInstance(const QString& serverName, QObject* parent)
     : QObject(parent) {
+  QString lockPath;
   if (serverName.isEmpty()) {
     const QString wayland = qEnvironmentVariable("WAYLAND_DISPLAY");
     const QString display = wayland.isEmpty() ? qEnvironmentVariable("DISPLAY") : wayland;
     const QString runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     // Hash the full session identity: Wayland display names may be absolute,
     // and different runtime directories can each contain a wayland-0 socket.
-    m_serverName = QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(
-        digest(runtime + QLatin1Char('\n') + (wayland.isEmpty() ? "x11:" : "wayland:") + display));
-    m_legacyServerName = QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(
-        qEnvironmentVariable("WAYLAND_DISPLAY", QStringLiteral("x11")));
+    const QString identity =
+        digest(runtime + QLatin1Char('\n') + (wayland.isEmpty() ? "x11:" : "wayland:") + display);
+    const QString temporary = QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(identity);
+    // Versions before the acknowledgement, which accept by hanging up.
+    m_legacy.append(Legacy{QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(
+                               qEnvironmentVariable("WAYLAND_DISPLAY", QStringLiteral("x11"))),
+                           true});
+    // The endpoint and its lock live in the runtime directory. Versions up
+    // to 1.20 kept them in the temporary directory, and one may be running.
+    if (const QString endpoint = runtimeEndpoint(runtime, identity); !endpoint.isEmpty()) {
+      m_serverName = endpoint;
+      m_legacy.append(Legacy{temporary, false});
+      lockPath = endpoint + QStringLiteral(".lock");
+    } else {
+      m_serverName = temporary;
+    }
   } else {
     m_serverName = serverName;
   }
-  m_lock = std::make_unique<QLockFile>(QDir::temp().filePath(
-      QStringLiteral("omaroll-%1-%2.lock").arg(getuid()).arg(digest(m_serverName))));
+  if (lockPath.isEmpty()) {
+    lockPath = QDir::temp().filePath(
+        QStringLiteral("omaroll-%1-%2.lock").arg(getuid()).arg(digest(m_serverName)));
+  }
+  m_lock = std::make_unique<QLockFile>(lockPath);
   m_lock->setStaleLockTime(0);
   m_server.setSocketOptions(QLocalServer::UserAccessOption);
   m_server.setMaxPendingConnections(maxConnections);
@@ -237,24 +304,35 @@ SingleInstance::Result SingleInstance::claimOrNotify(const QStringList& paths, b
   // be made either. Run without single-instance rather than exit with
   // nothing on screen, unless an owner can still be reached.
   const bool lockUnavailable = !ownsLock && m_lock->error() != QLockFile::LockFailedError;
-  if (ownsLock) {
-    // An app running before an upgrade has no ownership lock or ACK protocol.
-    // Never remove its endpoint or start a second settings-writing instance.
-    if (!m_legacyServerName.isEmpty()) {
-      QLocalSocket legacy;
-      legacy.connectToServer(m_legacyServerName);
-      if (legacy.waitForConnected(1000)) {
-        const Result result = forward(legacy, frame, true);
-        m_lock->unlock();
-        return result;
-      }
-      if (!missingEndpoint(legacy.error())) {
-        qWarning() << "omaroll: could not contact the older running instance:" << legacy.errorString();
-        m_lock->unlock();
-        return Result::Error;
-      }
+  // An app running before an upgrade has no ownership lock or ACK protocol.
+  // Never remove its endpoint or start a second settings-writing instance.
+  // It holds none of this version's locks either, so a launch that finds the
+  // lock taken (by another launch forwarding to it, say) looks for it too.
+  for (const Legacy& older : std::as_const(m_legacy)) {
+    // Not there, or somebody else's: nothing of ours is running behind it.
+    if (endpointOwner(older.name) != Endpoint::Own) continue;
+    QLocalSocket legacy;
+    legacy.connectToServer(older.name);
+    if (legacy.waitForConnected(1000)) {
+      if (!ownPeer(legacy)) continue;
+      const Result result = forward(legacy, frame, older.closeAccepts);
+      if (ownsLock) m_lock->unlock();
+      return result;
+    }
+    if (!missingEndpoint(legacy.error())) {
+      qWarning() << "omaroll: could not contact the older running instance:" << legacy.errorString();
+      if (ownsLock) m_lock->unlock();
+      return Result::Error;
     }
   }
+
+  // Another account's socket at this name can be neither used nor replaced.
+  const auto foreign = [&] {
+    qWarning() << "omaroll: running without single-instance: the endpoint belongs to another user";
+    if (ownsLock) m_lock->unlock();
+    return Result::Primary;
+  };
+  if (endpointOwner(m_serverName) == Endpoint::Foreign) return foreign();
 
   QLocalSocket socket;
   QDeadlineTimer connectDeadline(1000);
@@ -271,6 +349,7 @@ SingleInstance::Result SingleInstance::claimOrNotify(const QStringList& paths, b
     QThread::msleep(10);
   } while (!connectDeadline.hasExpired());
   if (connected) {
+    if (!ownPeer(socket)) return foreign();
     const Result result = forward(socket, frame);
     if (ownsLock) m_lock->unlock();
     return result;
@@ -301,4 +380,11 @@ SingleInstance::Result SingleInstance::claimOrNotify(const QStringList& paths, b
   qWarning() << "omaroll: could not claim or contact the running instance:" << socket.errorString();
   if (ownsLock) m_lock->unlock();
   return Result::Error;
+}
+
+void SingleInstance::release() {
+  // Closing removes the endpoint, so the next launch finds nothing to wait
+  // on and takes over.
+  if (m_server.isListening()) m_server.close();
+  if (m_lock && m_lock->isLocked()) m_lock->unlock();
 }

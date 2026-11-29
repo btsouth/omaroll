@@ -174,6 +174,9 @@ private:
   void sync();
   void processNext();
   [[nodiscard]] bool startProbe();
+  // An image probe once the coder for each of its files is known.
+  void startImageProcess(Probe* probe, const QStringList& coders);
+  void launch(Probe* probe);
   void processFinished(Probe* probe, bool successful);
   void finishProbe(Probe* probe, const Parsed& parsed);
   void cancelStaleProbes();

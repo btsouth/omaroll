@@ -114,7 +114,7 @@ the viewer. The preview is the built-in viewer inside the library.
 | `V` · `Ctrl+H` | Favourite · Hide |
 | `Shift+Del` | Delete the current file or checked files permanently |
 | `Q` · `B` | Crop, rotate, resize the open picture · correct the whole selection |
-| `K` | Compare the selection, or the open picture's copies |
+| `U` | Compare the selection, or the open picture's copies side by side |
 | `Ctrl+Z` | Undo the last favourite, hide, rating, caption, album or tag change, or move to Trash |
 | `Alt+C` in the library preview | Edit the caption; Enter saves and Escape cancels |
 | `Alt+T` in the library preview | Add a tag: Up and Down pick a suggestion, Tab takes it, Enter or a comma adds it, Escape clears then leaves |

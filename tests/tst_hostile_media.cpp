@@ -415,16 +415,19 @@ private slots:
   // wrapped size would read as small and sail past the allocation limit. Some
   // decoders reject the header outright, which is also safe.
   void imageBudgetNeverWrapsOnLyingHeaders() {
-    for (const char* name : {"bomb.bmp", "bomb.png", "bomb.gif", "bomb.webp"}) {
+    for (const char* name : {"bomb.bmp", "bomb.png", "bomb.gif", "canvas-bomb.gif", "bomb.webp"}) {
       const ImageBudget::Estimate estimate =
           ImageBudget::estimate(m_dir.filePath(QLatin1String(name)));
       QVERIFY2(!estimate.valid() || estimate.bytes >= 64 * ImageBudget::kMiB, name);
     }
-    // The completed GIF header carries its canvas into the frame Qt reports,
-    // so the estimator really sees 65535 x 65535 rather than rejecting it.
+    // Qt 6.12.1 and later refuse a GIF canvas of 16384 x 16384 or more while
+    // scanning, so bomb.gif may never reach the estimate. This one stays just
+    // under that cut: Qt reports its 16383 x 16383 canvas, and the estimator
+    // must see about 1 GiB rather than trusting the header into a small size.
     const ImageBudget::Estimate gif =
-        ImageBudget::estimate(m_dir.filePath(QStringLiteral("bomb.gif")));
+        ImageBudget::estimate(m_dir.filePath(QStringLiteral("canvas-bomb.gif")));
     QVERIFY(gif.valid());
+    QCOMPARE(gif.stored, QSize(16383, 16383));
     QVERIFY(gif.bytes >= 64 * ImageBudget::kMiB);
     // The WebP handler wants image data before it reports a canvas, so this
     // header-only file is rejected before the estimate; that rejection is the
@@ -449,7 +452,8 @@ private slots:
     QVERIFY(tiny.bytes > 0 && tiny.bytes < 4 * ImageBudget::kMiB);
 
     // Every lying header is refused a decode rather than allocated.
-    for (const char* name : {"bomb.bmp", "bomb.png", "bomb.gif", "bomb.webp"}) {
+    for (const char* name :
+         {"bomb.bmp", "bomb.png", "bomb.gif", "canvas-bomb.gif", "bomb.webp"}) {
       QImageReader reader(m_dir.filePath(QLatin1String(name)));
       QVERIFY2(ImageBudget::readBounded(reader).isNull(), name);
     }
@@ -517,7 +521,7 @@ private slots:
     const auto tiny = read(m_dir.filePath(QStringLiteral("tiny.jpg")));
     QVERIFY(tiny.has_value());
     QVERIFY(!tiny->isNull());
-    for (const char* name : {"bomb.bmp", "bomb.png", "bomb.gif", "bomb.webp"}) {
+    for (const char* name : {"bomb.bmp", "bomb.png", "bomb.gif", "canvas-bomb.gif", "bomb.webp"}) {
       const auto image = read(m_dir.filePath(QLatin1String(name)));
       QVERIFY2(image.has_value(), name);
       QVERIFY2(image->isNull(), name);
@@ -1259,6 +1263,7 @@ private:
     if (!put("bomb.bmp", bitmapHeader(2000000000, 2000000000))) return false;
     if (!put("bomb.png", pngWithClaimedSize(0x7fffffffu, 0x7fffffffu))) return false;
     if (!put("bomb.gif", gifWithClaimedSize(65535, 65535))) return false;
+    if (!put("canvas-bomb.gif", gifWithClaimedSize(16383, 16383))) return false;
     if (!put("bomb.webp", webpWithClaimedSize(0x00ffffffu, 0x00ffffffu))) return false;
     if (!put("huge.svg", nestedSvg())) return false;
     if (!put("exif-huge.jpg", jpegWithApp1(exifWithHugeIfd(), jpegBytes(QSize(16, 16)))))

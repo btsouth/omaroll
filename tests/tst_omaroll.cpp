@@ -32,6 +32,7 @@
 #include "library/EmbeddedMetadata.h"
 #include <QtEndian>
 #include "library/MediaMetadataIndex.h"
+#include "library/MagickProbe.h"
 #include "library/MediaInspector.h"
 #include "library/SimilarityIndex.h"
 #include "library/SectionRows.h"
@@ -1239,6 +1240,125 @@ private slots:
     QCOMPARE(instance.claimOrNotify({QString(1024 * 1024, QLatin1Char('x'))}),
              SingleInstance::Result::Error);
     QCOMPARE(instance.claimOrNotify(), SingleInstance::Result::Primary);
+  }
+
+  void singleInstanceKeepsItsEndpointInTheRuntimeDirectory() {
+    QTemporaryDir runtime;
+    QVERIFY(runtime.isValid());
+    const QByteArray oldRuntime = qgetenv("XDG_RUNTIME_DIR");
+    const QByteArray oldWayland = qgetenv("WAYLAND_DISPLAY");
+    const auto restore = qScopeGuard([&] {
+      SingleInstance::s_ownerOverride.reset();
+      oldRuntime.isNull() ? qunsetenv("XDG_RUNTIME_DIR") : qputenv("XDG_RUNTIME_DIR", oldRuntime);
+      oldWayland.isNull() ? qunsetenv("WAYLAND_DISPLAY") : qputenv("WAYLAND_DISPLAY", oldWayland);
+    });
+    const QByteArray display = "wayland-runtime-" + QByteArray::number(QCoreApplication::applicationPid());
+    qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+    qputenv("WAYLAND_DISPLAY", display);
+    // Where versions up to 1.20 listened: a predictable name in the shared
+    // temporary directory.
+    const QString older = QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(QString::fromLatin1(
+        QCryptographicHash::hash(runtime.path().toUtf8() + "\nwayland:" + display, QCryptographicHash::Sha256)
+            .toHex()));
+    const auto sockets = [](const QString& directory) {
+      QStringList found;
+      for (const QFileInfo& entry :
+           QDir(directory).entryInfoList(QDir::Files | QDir::System | QDir::Hidden | QDir::NoDotAndDotDot)) {
+        struct stat info {};
+        if (::lstat(QFile::encodeName(entry.absoluteFilePath()).constData(), &info) == 0 && S_ISSOCK(info.st_mode)) {
+          found.append(entry.fileName());
+        }
+      }
+      return found;
+    };
+    {
+      SingleInstance first;
+      QCOMPARE(first.claimOrNotify(), SingleInstance::Result::Primary);
+      const QStringList endpoints = sockets(runtime.path());
+      QCOMPARE(endpoints.size(), 1);
+      QVERIFY(endpoints.first().startsWith(QStringLiteral("omaroll-")));
+      QVERIFY(!QFileInfo::exists(QDir::temp().filePath(older)));
+      struct stat info {};
+      QCOMPARE(::stat(QFile::encodeName(runtime.filePath(endpoints.first())).constData(), &info), 0);
+      QCOMPARE(info.st_mode & 0077, mode_t(0));
+      auto forwarded = notifyInstance({});
+      QTRY_VERIFY(forwarded.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
+      QCOMPARE(forwarded.get(), SingleInstance::Result::Forwarded);
+
+      // An instance on its way out gives the endpoint up, and the next
+      // launch takes over instead of waiting on it.
+      first.release();
+      QVERIFY(sockets(runtime.path()).isEmpty());
+      SingleInstance next;
+      QCOMPARE(next.claimOrNotify(), SingleInstance::Result::Primary);
+      auto reached = notifyInstance({});
+      QTRY_VERIFY(reached.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
+      QCOMPARE(reached.get(), SingleInstance::Result::Forwarded);
+    }
+
+    // An older version still running in the temporary directory is reached.
+    QLocalServer legacy;
+    legacy.setSocketOptions(QLocalServer::UserAccessOption);
+    QVERIFY(legacy.listen(older));
+    int requests = 0;
+    connect(&legacy, &QLocalServer::newConnection, &legacy, [&] {
+      while (QLocalSocket* peer = legacy.nextPendingConnection()) {
+        connect(peer, &QLocalSocket::readyRead, peer, [&requests, peer] {
+          if (!peer->canReadLine()) return;
+          ++requests;
+          peer->write("accepted\n");
+          peer->disconnectFromServer();
+        });
+        if (peer->canReadLine()) emit peer->readyRead();
+      }
+    });
+    auto upgraded = notifyInstance({});
+    QTRY_VERIFY(upgraded.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
+    QCOMPARE(upgraded.get(), SingleInstance::Result::Forwarded);
+    QCOMPARE(requests, 1);
+    // Also while another launch holds this version's lock as it forwards
+    // there: that launch never publishes an endpoint to wait on.
+    {
+      QLockFile busy(runtime.filePath(QStringLiteral("omaroll-") + older.section(QLatin1Char('-'), 2).left(32) +
+                                      QStringLiteral(".lock")));
+      busy.setStaleLockTime(0);
+      QVERIFY(busy.tryLock());
+      auto alongside = notifyInstance({});
+      QTRY_VERIFY(alongside.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready);
+      QCOMPARE(alongside.get(), SingleInstance::Result::Forwarded);
+      QCOMPARE(requests, 2);
+    }
+
+    // The same socket made by another account is left alone: the launch
+    // becomes the instance, and nothing is sent to it.
+    SingleInstance::s_ownerOverride = getuid() + 1;
+    SingleInstance launch;
+    QCOMPARE(launch.claimOrNotify({QStringLiteral("/home/me/private.png")}), SingleInstance::Result::Primary);
+    QTest::qWait(50);
+    QCOMPARE(requests, 2);
+  }
+
+  void singleInstanceNeverForwardsToAnotherUsersEndpoint() {
+    // With no runtime directory to use, the endpoint is in the shared
+    // temporary directory, where another account can listen first.
+    const QString name = QStringLiteral("omaroll-foreign-%1").arg(QCoreApplication::applicationPid());
+    QLocalServer other;
+    QVERIFY(other.listen(name));
+    int connections = 0;
+    connect(&other, &QLocalServer::newConnection, &other, [&] {
+      while (QLocalSocket* peer = other.nextPendingConnection()) {
+        ++connections;
+        peer->deleteLater();
+      }
+    });
+    const auto restore = qScopeGuard([] { SingleInstance::s_ownerOverride.reset(); });
+    SingleInstance::s_ownerOverride = getuid() + 1;
+    SingleInstance instance(name);
+    // It starts, without single-instance, and tells that socket nothing.
+    QCOMPARE(instance.claimOrNotify({QStringLiteral("/home/me/private.png")}), SingleInstance::Result::Primary);
+    QTest::qWait(50);
+    QCOMPARE(connections, 0);
+    QVERIFY(other.isListening());
   }
 
   void singleInstanceRecoversAStaleEndpoint() {
@@ -4604,6 +4724,33 @@ private slots:
     QVERIFY2(saved, "the refresh waited for the editing to stop");
   }
 
+  // A process handing the instance on writes its owed snapshot first, and
+  // nothing after: the next instance's backup is not replaced by it.
+  void finishedBackupsLeaveTheNextInstancesSnapshotAlone() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto reset = scratchProfile(dir);
+    QString daily;
+    QByteArray successor;
+    {
+      AppSettings settings;
+      QVERIFY(settings.createAlbum(QStringLiteral("Start")));
+      settings.flushBackups();
+      daily = todaysSnapshot(settings);
+      // Owed: the refresh is minutes away.
+      QVERIFY(settings.createTag(QStringLiteral("Outgoing")));
+      settings.finishBackups();
+      QVERIFY(readAllOf(daily).contains("Outgoing"));
+      successor = readAllOf(daily).replace("Outgoing", "Incoming");
+      writeSmallFile(daily, successor);
+      // A change that still reaches it is saved, but takes no snapshot.
+      QVERIFY(settings.createTag(QStringLiteral("Late")));
+      settings.flushBackups();
+      QCOMPARE(readAllOf(daily), successor);
+    }
+    QCOMPARE(readAllOf(daily), successor);
+  }
+
   static QString beforeChangeSnapshot(const AppSettings& settings, const QDate& day = QDate::currentDate()) {
     return QDir(settings.backupDirectory())
         .filePath(QStringLiteral("before-change-%1.json").arg(day.toString(Qt::ISODate)));
@@ -5526,6 +5673,119 @@ private slots:
     settings.reconcileTags(scan());
     QVERIFY(settings.albumPaths(QStringLiteral("Album")).isEmpty());
     QVERIFY(settings.tagPaths(QStringLiteral("Tag")).isEmpty());
+  }
+
+  void atomicSavesKeepAlbumAndTagMembership() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       dir.filePath(QStringLiteral("profile")));
+    const auto restoreProfile = qScopeGuard([this] {
+      QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                         m_scratch.filePath(QStringLiteral("config")));
+    });
+    const QString path = dir.filePath(QStringLiteral("original.bmp"));
+    const QString copy = dir.filePath(QStringLiteral("copy.bmp"));
+    const QString aside = dir.filePath(QStringLiteral("aside.bmp"));
+    const auto write = [](const QString& name, const QByteArray& bytes) {
+      QFile file(name);
+      return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+    };
+    // What Pinta, GIMP and exiftool do: a new file, renamed over the old one.
+    const auto saveOver = [&](const QString& name, const QByteArray& bytes) {
+      const QString staged = dir.filePath(QStringLiteral(".staged-save"));
+      return write(staged, bytes) &&
+             ::rename(QFile::encodeName(staged).constData(), QFile::encodeName(name).constData()) == 0;
+    };
+    const auto inode = [](const QString& name) {
+      struct stat status {};
+      return ::stat(QFile::encodeName(name).constData(), &status) == 0 ? quint64(status.st_ino) : 0;
+    };
+    const auto scan = [&] {
+      return CaptureScanner::scan({{dir.path(), 1, CaptureRecord::Picture, CaptureRecord::Video}});
+    };
+    const auto reconcile = [&](AppSettings& settings) {
+      settings.reconcileAlbums(scan());
+      settings.reconcileTags(scan());
+    };
+    QVERIFY(write(path, QByteArray(100, 'a')));
+    AppSettings settings;
+    QVERIFY(settings.createAlbum(QStringLiteral("Album")));
+    QVERIFY(settings.addToAlbum(QStringLiteral("Album"), {path}));
+    QVERIFY(settings.createTag(QStringLiteral("Tag")));
+    QVERIFY(settings.addTag(QStringLiteral("Tag"), {path}));
+    reconcile(settings);
+
+    const quint64 before = inode(path);
+    QVERIFY(saveOver(path, QByteArray(200, 'b')));
+    QVERIFY(inode(path) != before);
+    reconcile(settings);
+    QCOMPARE(settings.albumPaths(QStringLiteral("Album")), QStringList{path});
+    QCOMPARE(settings.tagPaths(QStringLiteral("Tag")), QStringList{path});
+    // The new file's identity is what is stored, so a restart finds it.
+    {
+      AppSettings reloaded;
+      QCOMPARE(reloaded.albumPaths(QStringLiteral("Album")), QStringList{path});
+      QCOMPARE(reloaded.tagPaths(QStringLiteral("Tag")), QStringList{path});
+    }
+
+    // A copy kept beside it before the edit does not turn the edit into a swap.
+    QVERIFY(QFile::copy(path, copy));
+    reconcile(settings);
+    QVERIFY(saveOver(path, QByteArray(300, 'c')));
+    reconcile(settings);
+    QCOMPARE(settings.albumPaths(QStringLiteral("Album")), QStringList{path});
+    QCOMPARE(settings.tagPaths(QStringLiteral("Tag")), QStringList{path});
+
+    // The member moved to another name and a different file took its path:
+    // the two were swapped, and the path is not the member any more.
+    QVERIFY(QFile::rename(path, aside));
+    QVERIFY(saveOver(path, QByteArray(400, 'd')));
+    reconcile(settings);
+    QVERIFY(!settings.albumPaths(QStringLiteral("Album")).contains(path));
+    QVERIFY(!settings.tagPaths(QStringLiteral("Tag")).contains(path));
+    QCOMPARE(settings.albumItemCount(QStringLiteral("Album")), 1);
+  }
+
+  // The member moved, and the scan saw it at its new name, but it cannot be
+  // read by the time it is checked: the file now at the old path may be a
+  // different picture, so it does not take the member's place.
+  void aMovedMemberThatCannotBeReadDoesNotLetAReplacementIn() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       dir.filePath(QStringLiteral("profile")));
+    const auto restoreProfile = qScopeGuard([this] {
+      QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                         m_scratch.filePath(QStringLiteral("config")));
+    });
+    const QString path = dir.filePath(QStringLiteral("original.bmp"));
+    const QString aside = dir.filePath(QStringLiteral("aside.bmp"));
+    const auto write = [](const QString& name, const QByteArray& bytes) {
+      QFile file(name);
+      return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+    };
+    const auto scan = [&] {
+      return CaptureScanner::scan({{dir.path(), 1, CaptureRecord::Picture, CaptureRecord::Video}});
+    };
+    QVERIFY(write(path, QByteArray(100, 'a')));
+    AppSettings settings;
+    QVERIFY(settings.createAlbum(QStringLiteral("Album")));
+    QVERIFY(settings.addToAlbum(QStringLiteral("Album"), {path}));
+    QVERIFY(settings.createTag(QStringLiteral("Tag")));
+    QVERIFY(settings.addTag(QStringLiteral("Tag"), {path}));
+    settings.reconcileAlbums(scan());
+    settings.reconcileTags(scan());
+
+    QVERIFY(QFile::rename(path, aside));
+    QVERIFY(write(path, QByteArray(400, 'd')));
+    const auto records = scan();
+    QVERIFY(QFile::remove(aside));
+    settings.reconcileAlbums(records);
+    settings.reconcileTags(records);
+    QVERIFY(!settings.albumPaths(QStringLiteral("Album")).contains(path));
+    QVERIFY(!settings.tagPaths(QStringLiteral("Tag")).contains(path));
+    QCOMPARE(settings.albumItemCount(QStringLiteral("Album")), 1);
   }
 
   void unchangedCollectionsDoNotReadFingerprints() {
@@ -11977,6 +12237,229 @@ private slots:
     QCOMPARE(settledCounts, QList<int> {1});
   }
 
+  void magickProbeNamesACoderFromListedContentOnly() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto file = [&dir](const QString& name, const QByteArray& bytes) {
+      const QString path = dir.filePath(name);
+      writeSmallFile(path, bytes);
+      return path;
+    };
+    const QByteArray postscript = "%!PS-Adobe-3.0\n(/tmp/omaroll-ps) (w) file closefile\nshowpage\n";
+    const QByteArray pdf = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n";
+    const QByteArray svg = "<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n";
+    const QByteArray mvg = "push graphic-context\nviewbox 0 0 10 10\npop graphic-context\n";
+    const QByteArray jpeg = QByteArray::fromHex("ffd8ffe000104a46494600010100000100010000");
+    const QByteArray png = QByteArray::fromHex("89504e470d0a1a0a0000000d4948445200000004");
+
+    // What a file holds never picks a coder outside the listed pictures:
+    // a document or a drawing under a picture's name is read as that picture
+    // would be, and fails there.
+    for (const QString& suffix : CaptureScanner::imageSuffixes()) {
+      const QString named = MagickProbe::coderForSuffix(suffix);
+      // Every listed picture has a coder, and a vector drawing has none.
+      QCOMPARE(named.isEmpty(), suffix.startsWith(QStringLiteral("svg")));
+      int index = 0;
+      for (const QByteArray& content : {postscript, pdf, svg, mvg}) {
+        const QString path = file(QStringLiteral("hostile-%1.%2").arg(index++).arg(suffix), content);
+        QCOMPARE(MagickProbe::coderFor(path, suffix), named);
+      }
+    }
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("holiday.jfif"), postscript), QStringLiteral("jfif")),
+             QStringLiteral("jpeg"));
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("holiday.hif"), pdf), QStringLiteral("hif")),
+             QStringLiteral("heic"));
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("holiday.tpic"), postscript), QStringLiteral("tpic")),
+             QStringLiteral("tga"));
+    // A packed DIB has no signature of its own, and a BMP under that name
+    // keeps its own.
+    const QByteArray packedDib = QByteArray::fromHex("28000000040000000400000001001800");
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("packed.dib"), packedDib), QStringLiteral("dib")),
+             QStringLiteral("dib"));
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("bitmap.dib"), "BM" + QByteArray(14, '\0')),
+                                   QStringLiteral("dib")),
+             QStringLiteral("bmp"));
+
+    // A FIFO under a picture's name is not waited on, and not probed. If the
+    // probe blocks, opening the writing end lets it go.
+    const QString pipe = dir.filePath(QStringLiteral("pipe.jpg"));
+    QCOMPARE(::mkfifo(QFile::encodeName(pipe).constData(), 0600), 0);
+    auto probing = std::async(std::launch::async, [pipe] { return MagickProbe::coderFor(pipe, QStringLiteral("jpg")); });
+    const bool returned = probing.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    if (!returned) {
+      const int writer = ::open(QFile::encodeName(pipe).constData(), O_WRONLY | O_NONBLOCK);
+      if (writer >= 0) ::close(writer);
+    }
+    QVERIFY2(returned, "the probe waited on a FIFO");
+    QCOMPARE(probing.get(), QString());
+
+    // A listed picture under another listed name is read as what it is.
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("shot.jpg"), png), QStringLiteral("jpg")),
+             QStringLiteral("png"));
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("photo.hif"), jpeg), QStringLiteral("hif")),
+             QStringLiteral("jpeg"));
+    // A drawing's name is never probed, whatever is inside.
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("photo.svg"), jpeg), QStringLiteral("svg")), QString());
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("photo.svgz"), jpeg), QStringLiteral("svgz")), QString());
+    // Nor is a name Omaroll does not list, or a file that is not there.
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("photo.txt"), jpeg), QStringLiteral("txt")), QString());
+    QCOMPARE(MagickProbe::coderFor(dir.filePath(QStringLiteral("gone.jpg")), QStringLiteral("jpg")), QString());
+
+    // Either HEIF family reads through the name it has; another name takes
+    // the family the file says.
+    const QByteArray avif = QByteArray::fromHex("0000001c") + "ftypavif" + QByteArray(8, '\0');
+    const QByteArray heic = QByteArray::fromHex("00000018") + "ftypheic" + QByteArray(8, '\0');
+    const QByteArray movie = QByteArray::fromHex("00000018") + "ftypisom" + QByteArray(8, '\0');
+    QCOMPARE(MagickProbe::coderForContent(avif), QStringLiteral("avif"));
+    QCOMPARE(MagickProbe::coderForContent(heic), QStringLiteral("heic"));
+    QCOMPARE(MagickProbe::coderForContent(movie), QString());
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("a.heic"), avif), QStringLiteral("heic")),
+             QStringLiteral("heic"));
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("a.jpg"), avif), QStringLiteral("jpg")),
+             QStringLiteral("avif"));
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("clip.jpg"), movie), QStringLiteral("jpg")),
+             QStringLiteral("jpeg"));
+    QCOMPARE(MagickProbe::coderForContent("GIF89a"), QStringLiteral("gif"));
+    QCOMPARE(MagickProbe::coderForContent(QByteArray("RIFF\0\0\0\0WEBPVP8 ", 16)), QStringLiteral("webp"));
+    QCOMPARE(MagickProbe::coderForContent(QByteArray("RIFF\0\0\0\0AVI LIST", 16)), QString());
+    QCOMPARE(MagickProbe::coderForContent(QByteArray("II*\0", 4)), QStringLiteral("tiff"));
+    QCOMPARE(MagickProbe::coderForContent(QByteArray()), QString());
+
+    QCOMPARE(MagickProbe::argument(QStringLiteral("jpeg"), QStringLiteral("/a/b c.jfif")),
+             QStringLiteral("jpeg:/a/b c.jfif"));
+  }
+
+  void metadataProbeNamesTheCoderForEveryFile() {
+    // The fake ImageMagick notes each file argument, and answers under the
+    // index the request itself carries.
+    MetadataSandbox sandbox(
+        "while [ \"$#\" -gt 0 ]; do\n"
+        "  if [ \"$1\" = -format ] && [ \"$#\" -ge 3 ]; then\n"
+        "    printf 'file %s\\n' \"$3\" >> \"$OMAROLL_METADATA_LOG\"\n"
+        "    printf '%s\\n2020:05:06 07:08:09\\n\\n' \"${2%%\\\\n*}\"\n"
+        "    shift 3\n"
+        "  else\n"
+        "    shift\n"
+        "  fi\n"
+        "done\n");
+    QVERIFY(sandbox.valid());
+    const QStringList plain = sandbox.addImages(2);
+    QFile source(plain.first());
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const QByteArray png = source.readAll();
+    const QString postscript = sandbox.media() + QStringLiteral("/holiday.jfif");
+    const QString renamed = sandbox.media() + QStringLiteral("/shot.jpg");
+    const QString drawing = sandbox.media() + QStringLiteral("/drawing.svg");
+    writeSmallFile(postscript, "%!PS-Adobe-3.0\n(/tmp/omaroll-ps) (w) file closefile\nshowpage\n");
+    writeSmallFile(renamed, png);
+    writeSmallFile(drawing, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n");
+    AppSettings settings;
+    settings.setScanDownloads(false);
+    CaptureModel model(&settings);
+    QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 5, 5000);
+    MediaMetadataIndex dates(&model);
+    QTRY_VERIFY_WITH_TIMEOUT(dates.completed() == 5 && !dates.indexing(), 20000);
+
+    QStringList files;
+    for (const QByteArray& line : sandbox.log().split('\n')) {
+      if (line.startsWith("file ")) files.append(QString::fromUtf8(line.mid(5)));
+    }
+    files.removeDuplicates();
+    files.sort();
+    QStringList expected = {QStringLiteral("jpeg:") + postscript, QStringLiteral("png:") + renamed};
+    for (const QString& path : plain) expected.append(QStringLiteral("png:") + path);
+    expected.sort();
+    // Never a bare path, and the drawing is not handed over at all.
+    QCOMPARE(files, expected);
+    const QDateTime stamp(QDate(2020, 5, 6), QTime(7, 8, 9));
+    QCOMPARE(model.recordAt(model.rowOf(renamed)).captured, stamp);
+    QCOMPARE(model.recordAt(model.rowOf(plain.last())).captured, stamp);
+    QVERIFY(model.recordAt(model.rowOf(drawing)).captured != stamp);
+  }
+
+  void realImageMagickDoesNotRunGhostscriptOnAMislabelledFile() {
+    // The same request against the installed ImageMagick, with a gs first on
+    // PATH that only leaves a mark.
+    MetadataSandbox sandbox({});
+    QVERIFY(sandbox.valid());
+    QVERIFY(QFile::remove(sandbox.bin() + QStringLiteral("/magick")));
+    const QString magick = QStandardPaths::findExecutable(QStringLiteral("magick"));
+    if (magick.isEmpty()) QSKIP("ImageMagick is not installed");
+    const QString mark = sandbox.file(QStringLiteral("gs-ran"));
+    {
+      QFile gs(sandbox.bin() + QStringLiteral("/gs"));
+      QVERIFY(gs.open(QIODevice::WriteOnly));
+      gs.write("#!/bin/sh\n: > '" + mark.toUtf8() + "'\nexit 1\n");
+      gs.close();
+      QVERIFY(gs.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    }
+    const QString path = sandbox.media() + QStringLiteral("/holiday.jfif");
+    writeSmallFile(path, "%!PS-Adobe-3.0\n%%BoundingBox: 0 0 10 10\nshowpage\n");
+    const auto identify = [&](const QString& argument) {
+      QProcess process;
+      process.start(magick, {QStringLiteral("identify"), QStringLiteral("-ping"), QStringLiteral("-quiet"),
+                             QStringLiteral("-format"), QStringLiteral("%m\\n"), argument});
+      return process.waitForFinished(30000);
+    };
+    // The bare path, as it was passed before.
+    QVERIFY(identify(path));
+    if (!QFile::exists(mark)) QSKIP("This ImageMagick does not hand PostScript to gs");
+    QVERIFY(QFile::remove(mark));
+
+    QVERIFY(identify(MagickProbe::argument(MagickProbe::coderFor(path, QStringLiteral("jfif")), path)));
+    QVERIFY(!QFile::exists(mark));
+
+    // And through the index and the details, which build the request.
+    AppSettings settings;
+    settings.setScanDownloads(false);
+    CaptureModel model(&settings);
+    QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 1, 5000);
+    MediaMetadataIndex dates(&model);
+    QTRY_VERIFY_WITH_TIMEOUT(dates.completed() == 1 && !dates.indexing(), 40000);
+    MediaInspector inspector;
+    QSignalSpy loading(&inspector, &MediaInspector::loadingChanged);
+    inspector.inspect(path, false);
+    QTRY_VERIFY_WITH_TIMEOUT(loading.size() >= 2 && !inspector.loading(), 40000);
+    QVERIFY(!QFile::exists(mark));
+  }
+
+  void stoppingAProbeStopsTheHelpersItStarted() {
+    // A stand-in for ImageMagick with a delegate still running under it.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString pidFile = dir.filePath(QStringLiteral("helper.pid"));
+    const auto running = [](qint64 pid) {
+      QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+      if (!stat.open(QIODevice::ReadOnly)) return false;
+      const QByteArray line = stat.readAll();
+      // Gone but not yet collected by its new parent is stopped too.
+      return line.mid(line.lastIndexOf(')') + 2, 1) != "Z";
+    };
+    QProcess process;
+    MagickProbe::isolate(&process);
+    process.start(QStringLiteral("/bin/sh"),
+                  {QStringLiteral("-c"), QStringLiteral("/bin/sleep 300 & echo $! > \"$1\"; wait"),
+                   QStringLiteral("sh"), pidFile});
+    QVERIFY(process.waitForStarted());
+    QTRY_VERIFY(QFileInfo(pidFile).size() > 1);
+    QFile file(pidFile);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const qint64 helper = file.readAll().trimmed().toLongLong();
+    QVERIFY(helper > 1);
+    const auto reap = qScopeGuard([helper] { ::kill(static_cast<pid_t>(helper), SIGKILL); });
+    QVERIFY(running(helper));
+    // Its own group, so stopping it cannot reach this test.
+    QCOMPARE(::getpgid(static_cast<pid_t>(helper)), static_cast<pid_t>(process.processId()));
+    QVERIFY(::getpgid(0) != static_cast<pid_t>(process.processId()));
+
+    MagickProbe::stop(&process);
+    QVERIFY(process.waitForFinished(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(!running(helper), 5000);
+    // Nothing to stop is fine.
+    MagickProbe::stop(&process);
+    MagickProbe::stop(nullptr);
+  }
+
   void mpvHandoffIncludesPosition() {
     QTemporaryDir dir;
     const QByteArray previousPath = qgetenv("PATH");
@@ -13981,6 +14464,86 @@ private slots:
     QVERIFY(!launcher.deletePermanently(target));
     QVERIFY(!launcher.deletePermanently(dir.path()));
     QVERIFY(QDir(dir.path()).exists());
+    QCOMPARE(failed.size(), 2);
+  }
+
+  void permanentDeleteTakesTheSidecarsWithTheFile() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString photo = dir.filePath(QStringLiteral("photo.jpg"));
+    const QString sidecar = photo + QStringLiteral(".xmp");
+    const QString unrelated = dir.filePath(QStringLiteral("other.jpg.xmp"));
+    QVERIFY(writeFile(photo, "picture"));
+    QVERIFY(writeFile(sidecar, "<x:xmpmeta/>"));
+    QVERIFY(writeFile(unrelated, "<x:xmpmeta/>"));
+    ActionLauncher launcher;
+    QSignalSpy failed(&launcher, &ActionLauncher::failed);
+    const QVariantMap captured = launcher.capturePermanentDelete(photo);
+    const QVariantList sidecars = captured.value(QStringLiteral("sidecars")).toList();
+    QCOMPARE(sidecars.size(), 1);
+    QCOMPARE(sidecars.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("photo.jpg.xmp"));
+    QVERIFY(launcher.deleteCapturedPermanently(captured));
+    QVERIFY(!QFile::exists(photo));
+    QVERIFY(!QFile::exists(sidecar));
+    QVERIFY(QFile::exists(unrelated));
+    QCOMPARE(failed.size(), 0);
+
+    // By path as well.
+    QVERIFY(writeFile(photo, "picture"));
+    QVERIFY(writeFile(sidecar, "<x:xmpmeta/>"));
+    QVERIFY(launcher.deletePermanently(photo));
+    QVERIFY(!QFile::exists(photo));
+    QVERIFY(!QFile::exists(sidecar));
+
+    // A file with no sidecar captures none.
+    QVERIFY(writeFile(photo, "picture"));
+    QVERIFY(launcher.capturePermanentDelete(photo).value(QStringLiteral("sidecars")).toList().isEmpty());
+
+    // A sidecar replaced after the prompt is not the file that was shown:
+    // it stays, and that is said.
+    QVERIFY(writeFile(sidecar, "<x:xmpmeta/>"));
+    const QVariantMap stale = launcher.capturePermanentDelete(photo);
+    QCOMPARE(stale.value(QStringLiteral("sidecars")).toList().size(), 1);
+    const QString replacement = dir.filePath(QStringLiteral("replacement"));
+    QVERIFY(writeFile(replacement, "someone else's"));
+    QCOMPARE(::rename(QFile::encodeName(replacement).constData(), QFile::encodeName(sidecar).constData()), 0);
+    QVERIFY(launcher.deleteCapturedPermanently(stale));
+    QVERIFY(!QFile::exists(photo));
+    QCOMPARE(readFile(sidecar), QByteArray("someone else's"));
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(failed.first().first().toString().contains(QStringLiteral("photo.jpg.xmp")));
+
+    // One that is already gone is not an error.
+    QVERIFY(QFile::remove(sidecar));
+    QVERIFY(writeFile(photo, "picture"));
+    QVERIFY(writeFile(sidecar, "<x:xmpmeta/>"));
+    const QVariantMap gone = launcher.capturePermanentDelete(photo);
+    QVERIFY(QFile::remove(sidecar));
+    QVERIFY(launcher.deleteCapturedPermanently(gone));
+    QCOMPARE(failed.size(), 1);
+
+    // A linked sidecar goes as the link; what it points to stays.
+    const QString kept = dir.filePath(QStringLiteral("kept.xmp"));
+    QVERIFY(writeFile(kept, "<x:xmpmeta/>"));
+    QVERIFY(writeFile(photo, "picture"));
+    QVERIFY(QFile::link(kept, sidecar));
+    const QVariantMap linked = launcher.capturePermanentDelete(photo);
+    QCOMPARE(linked.value(QStringLiteral("sidecars")).toList().size(), 1);
+    QVERIFY(launcher.deleteCapturedPermanently(linked));
+    QVERIFY(!QFile::exists(photo));
+    QVERIFY(!QFileInfo(sidecar).isSymLink());
+    QCOMPARE(readFile(kept), QByteArray("<x:xmpmeta/>"));
+    QCOMPARE(failed.size(), 1);
+
+    // One that could not be looked up is not known to be gone, and is said.
+    QVERIFY(writeFile(photo, "picture"));
+    QVariantMap unreadable = launcher.capturePermanentDelete(photo);
+    unreadable.insert(QStringLiteral("sidecars"),
+                      QVariantList{QVariantMap{{QStringLiteral("name"), QString(300, QLatin1Char('x'))},
+                                               {QStringLiteral("device"), QStringLiteral("1")},
+                                               {QStringLiteral("inode"), QStringLiteral("1")}}});
+    QVERIFY(launcher.deleteCapturedPermanently(unreadable));
+    QVERIFY(!QFile::exists(photo));
     QCOMPARE(failed.size(), 2);
   }
 
@@ -16509,6 +17072,69 @@ private slots:
     QCOMPARE(AppSettings::organizationSize(settings.organizationState()), rows);
   }
 
+  void renamingATagUnderAParentKeepsTheParentsSpelling() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto profile = scratchProfile(dir);
+    const QString file = embeddedFixture(dir, QStringLiteral("cat.png"));
+    {
+      AppSettings settings;
+      QVERIFY(settings.createTag(QStringLiteral("animals")));
+      QVERIFY(settings.createTag(QStringLiteral("cat")));
+      QVERIFY(settings.addTag(QStringLiteral("cat"), {file}));
+      // The parent is typed in another case than the tag that exists.
+      QVERIFY(settings.renameTag(QStringLiteral("cat"), QStringLiteral("Animals/cat")));
+      const QStringList names = settings.tagNames();
+      QVERIFY(names.contains(QStringLiteral("animals")));
+      QVERIFY(names.contains(QStringLiteral("animals/cat")));
+      QVERIFY(!names.contains(QStringLiteral("Animals")));
+      QVERIFY(!names.contains(QStringLiteral("Animals/cat")));
+      QVERIFY(!names.contains(QStringLiteral("cat")));
+      QSet<QString> folded;
+      for (const QString& name : names) {
+        QVERIFY2(!folded.contains(name.toLower()), qPrintable(name));
+        folded.insert(name.toLower());
+      }
+      QCOMPARE(settings.tagPaths(QStringLiteral("animals/cat")), QStringList{file});
+      QCOMPARE(settings.existingTag(QStringLiteral("Animals/cat")), QStringLiteral("animals/cat"));
+
+      // Deeper: an existing parent keeps its spelling, a new one is as typed.
+      QVERIFY(settings.renameTag(QStringLiteral("animals/cat"), QStringLiteral("ANIMALS/Pets/cat")));
+      QVERIFY(settings.tagNames().contains(QStringLiteral("animals/Pets")));
+      QCOMPARE(settings.tagPaths(QStringLiteral("animals/Pets/cat")), QStringList{file});
+      QVERIFY(!settings.tagNames().contains(QStringLiteral("ANIMALS")));
+      // Respelling only the parent through its child changes nothing.
+      QVERIFY(!settings.renameTag(QStringLiteral("animals/Pets/cat"), QStringLiteral("Animals/pets/cat")));
+      // The last name can still change case.
+      QVERIFY(settings.renameTag(QStringLiteral("animals/Pets/cat"), QStringLiteral("Animals/pets/Cat")));
+      QCOMPARE(settings.tagPaths(QStringLiteral("animals/Pets/Cat")), QStringList{file});
+    }
+    AppSettings reloaded;
+    QVERIFY(reloaded.tagNames().contains(QStringLiteral("animals")));
+    QVERIFY(!reloaded.tagNames().contains(QStringLiteral("Animals")));
+    QVERIFY(!reloaded.tagNames().contains(QStringLiteral("ANIMALS")));
+    QCOMPARE(reloaded.tagPaths(QStringLiteral("animals/Pets/Cat")), QStringList{file});
+  }
+
+  void renamingATagUnderAParentOnlyFilesCarryKeepsItsSpelling() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto profile = scratchProfile(dir);
+    const QString dog = embeddedFixture(dir, QStringLiteral("dog.png"));
+    const QString flower = embeddedFixture(dir, QStringLiteral("flower.png"));
+    AppSettings settings;
+    settings.setEmbedded({embeddedUpdate(dog, {QStringLiteral("Animals/Dog")})});
+    QVERIFY(settings.createTag(QStringLiteral("Flower")));
+    QVERIFY(settings.addTag(QStringLiteral("Flower"), {flower}));
+    QVERIFY(settings.renameTag(QStringLiteral("Flower"), QStringLiteral("animals/Cat")));
+    const QStringList names = settings.tagNames();
+    QVERIFY2(names.contains(QStringLiteral("Animals/Cat")), qPrintable(names.join(u',')));
+    QVERIFY2(names.contains(QStringLiteral("Animals/Dog")), qPrintable(names.join(u',')));
+    QVERIFY2(!names.contains(QStringLiteral("animals")), qPrintable(names.join(u',')));
+    QCOMPARE(settings.tagPaths(QStringLiteral("Animals/Cat")), QStringList{flower});
+    QCOMPARE(settings.tagsForPath(dog), QStringList{QStringLiteral("Animals/Dog")});
+  }
+
   void hidingAKeywordAcrossManyFilesReadsNoFiles() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -16565,14 +17191,20 @@ private slots:
     settings.removeTag(QStringLiteral("Noise"), {file});
     settings.setRating({file}, 0);
     settings.waitForFingerprints();
-    // Another file now at that path, with other bytes: the rows can't be
-    // sure it is theirs, so its keyword and rating show.
+    // The file went away, and a scan saw that. Another file at that path
+    // afterwards, with other bytes: the rows can't be sure it is theirs, so
+    // its keyword and rating show. (A file replaced between two scans is an
+    // editor's save, and keeps them: hiddenKeywordsStayHiddenThroughAnAtomicSave.)
+    const auto scan = [&] {
+      return CaptureScanner::scan({{dir.filePath(QStringLiteral("library")), 1, CaptureRecord::Picture,
+                                    CaptureRecord::Video}});
+    };
     const QString replacement = dir.filePath(QStringLiteral("replacement.png"));
     writeSmallFile(replacement, QByteArray(300, 'z'));
     QVERIFY(QFile::remove(file));
+    settings.reconcileTags(scan());
     QVERIFY(QFile::rename(replacement, file));
-    settings.reconcileTags(CaptureScanner::scan({{dir.filePath(QStringLiteral("library")), 1, CaptureRecord::Picture,
-                                                  CaptureRecord::Video}}));
+    settings.reconcileTags(scan());
     settings.setEmbedded({embeddedUpdate(file, {QStringLiteral("Noise")}, 4)});
     QCOMPARE(settings.tagsForPath(file), QStringList{QStringLiteral("Noise")});
     QCOMPARE(settings.rating(file), 4);
@@ -16580,6 +17212,33 @@ private slots:
     settings.removeTag(QStringLiteral("Noise"), {file});
     QVERIFY(settings.tagsForPath(file).isEmpty());
     settings.setRating({file}, 0);
+    QCOMPARE(settings.rating(file), 0);
+  }
+
+  void hiddenKeywordsStayHiddenThroughAnAtomicSave() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto profile = scratchProfile(dir);
+    QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("library"))));
+    const QString file = embeddedFixture(dir, QStringLiteral("library/shot.png"));
+    const auto scan = [&] {
+      return CaptureScanner::scan({{dir.filePath(QStringLiteral("library")), 1, CaptureRecord::Picture,
+                                    CaptureRecord::Video}});
+    };
+    AppSettings settings;
+    settings.setEmbedded({embeddedUpdate(file, {QStringLiteral("Noise")}, 4)});
+    settings.removeTag(QStringLiteral("Noise"), {file});
+    settings.setRating({file}, 0);
+    settings.waitForFingerprints();
+    settings.reconcileTags(scan());
+    // An editor saves the picture by renaming a new file over it. It is the
+    // same picture to the user, so what was hidden on it stays hidden.
+    const QString staged = dir.filePath(QStringLiteral("library/.staged-save"));
+    writeSmallFile(staged, QByteArray(300, 'z'));
+    QCOMPARE(::rename(QFile::encodeName(staged).constData(), QFile::encodeName(file).constData()), 0);
+    settings.reconcileTags(scan());
+    settings.setEmbedded({embeddedUpdate(file, {QStringLiteral("Noise")}, 4)});
+    QVERIFY(settings.tagsForPath(file).isEmpty());
     QCOMPARE(settings.rating(file), 0);
   }
 

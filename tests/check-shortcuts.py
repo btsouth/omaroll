@@ -45,6 +45,26 @@ for context, file, implicit in [('quick', 'ViewerKeys.qml', {'2', '3', '4'}), ('
     else:
         assert actual <= documented, actual - documented
         assert documented <= actual | implicit, documented - actual - implicit
+# One key, one meaning per context. A window shortcut takes a key before the
+# focused item sees it, so a second row on the same key never runs: K was both
+# "Move up" and "Compare" in the library, and only Compare ever happened.
+# Two rows may share a key when they can never apply to the same file.
+exclusive = [{'still', 'video'}, {'still', 'motion'}, {'still', 'audio'}, {'still', 'sidecar'}]
+# Routed by the kind of file in one handler: a camera raw or a document.
+by_kind = {frozenset({'develop', 'open-document'})}
+bound = {}
+for row in rows:
+    if row['context'] == 'search':
+        continue
+    for key in row['keys']:
+        bound.setdefault((row['context'], key), []).append(row)
+for (context, key), sharing in sorted(bound.items()):
+    for index, first in enumerate(sharing):
+        for second in sharing[index + 1:]:
+            apart = {first['flag'], second['flag']} in exclusive
+            routed = frozenset({first['id'], second['id']}) in by_kind
+            assert apart or routed, (
+                f"{key} is bound twice in the {context} context: {first['id']} and {second['id']}")
 preview_ids = {row['id'] for row in rows if row['context'] == 'preview'}
 assert {'undo', 'rating', 'quit', 'help', 'escape'} <= preview_ids
-print('Shortcut coverage passed (quick viewer and library, including reverse coverage)')
+print('Shortcut coverage passed (quick viewer and library, including reverse coverage and duplicate keys)')

@@ -3,7 +3,9 @@
 #include "app/StartupTrace.h"
 #include "app/TsanHandoff.h"
 
+#include "library/MagickProbe.h"
 #include "sources/CameraRaw.h"
+#include "sources/CaptureScanner.h"
 
 #include <QDataStream>
 #include <QDateTime>
@@ -172,7 +174,11 @@ struct MediaMetadataIndex::Probe {
   std::shared_ptr<const QList<std::tuple<int, QString, QString>>> embeddedJobs =
       std::make_shared<const QList<std::tuple<int, QString, QString>>>();
   std::unique_ptr<QProcess> process;
+  // The process was started, so it has output to read.
+  bool launched = false;
   QTimer timeout;
+  // An image probe's first step: the coder each file is read with.
+  QFutureWatcher<QStringList> coders;
   QFutureWatcher<Parsed> parse;
 };
 
@@ -313,9 +319,10 @@ void MediaMetadataIndex::requestStop() {
   for (const auto& probe : m_probes) {
     probe->timeout.stop();
     disconnect(&probe->parse, nullptr, this, nullptr);
+    disconnect(&probe->coders, nullptr, this, nullptr);
     if (probe->process) {
       disconnect(probe->process.get(), nullptr, this, nullptr);
-      if (probe->process->state() != QProcess::NotRunning) probe->process->kill();
+      MagickProbe::stop(probe->process.get());
     }
   }
 }
@@ -663,6 +670,17 @@ bool MediaMetadataIndex::startProbe() {
   QProcess* process = raw->process.get();
   process->setProgram(raw->kind == Probe::Kind::Video ? m_videoProgram : m_imageProgram);
   process->setProcessChannelMode(QProcess::SeparateChannels);
+  // Its own session: a timeout or a cancel then stops a delegate the tool
+  // started as well, not only the tool.
+  MagickProbe::isolate(process);
+  raw->timeout.setSingleShot(true);
+  connect(&raw->timeout, &QTimer::timeout, process, [process] { MagickProbe::stop(process); });
+  connect(process, &QProcess::finished, this, [this, raw](int exitCode, QProcess::ExitStatus status) {
+    processFinished(raw, status == QProcess::NormalExit && exitCode == 0);
+  });
+  connect(process, &QProcess::errorOccurred, this, [this, raw](QProcess::ProcessError error) {
+    if (error == QProcess::FailedToStart) processFinished(raw, false);
+  });
   if (raw->kind == Probe::Kind::Video) {
     process->setArguments(
         {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-show_entries"),
@@ -671,36 +689,74 @@ bool MediaMetadataIndex::startProbe() {
                         "stream_tags=creation_time,com.apple.quicktime.creationdate"),
          QStringLiteral("-of"), QStringLiteral("json"), first.path});
     raw->timeout.setInterval(kVideoProbeTimeoutMs);
-  } else {
-    QStringList arguments = {QStringLiteral("identify"), QStringLiteral("-ping"),
-                             QStringLiteral("-quiet")};
-    for (int index = 0; index < raw->batch.size(); ++index) {
-      arguments.append({QStringLiteral("-format"),
-                        QStringLiteral("%1%2\\n%[EXIF:DateTimeOriginal]\\n"
-                                       "%[EXIF:DateTimeDigitized]\\n%[EXIF:Make]\\n"
-                                       "%[EXIF:Model]\\n%[EXIF:LensModel]\\n")
-                            .arg(QString::fromLatin1(kImageRecordPrefix))
-                            .arg(index),
-                        raw->batch.at(index).path});
-    }
-    process->setArguments(arguments);
-    raw->timeout.setInterval(kImageBatchTimeoutMs);
+    m_probes.push_back(std::move(probe));
+    launch(raw);
+    return true;
   }
-  raw->timeout.setSingleShot(true);
-  connect(&raw->timeout, &QTimer::timeout, process, &QProcess::kill);
-  connect(process, &QProcess::finished, this, [this, raw](int exitCode, QProcess::ExitStatus status) {
-    processFinished(raw, status == QProcess::NormalExit && exitCode == 0);
+
+  // ImageMagick is told which coder reads each file. That takes a look at
+  // the file's first bytes, on a worker; the process starts when it is back.
+  raw->timeout.setInterval(kImageBatchTimeoutMs);
+  connect(&raw->coders, &QFutureWatcher<QStringList>::finished, this, [this, raw] {
+    QMetaObject::invokeMethod(
+        this, [this, raw] { startImageProcess(raw, raw->coders.future().result()); },
+        Qt::QueuedConnection);
   });
-  connect(process, &QProcess::errorOccurred, this, [this, raw](QProcess::ProcessError error) {
-    if (error == QProcess::FailedToStart) processFinished(raw, false);
-  });
+  QStringList paths;
+  for (const Candidate& candidate : std::as_const(raw->batch)) paths.append(candidate.path);
+  raw->coders.setFuture(QtConcurrent::run(&m_pool, [paths, stopping = m_stopping, stop = raw->stop] {
+    lowerThisThread();
+    QStringList coders;
+    coders.reserve(paths.size());
+    for (const QString& path : paths) {
+      if (stopping->load() || stop->load()) break;
+      coders.append(MagickProbe::coderFor(path, CaptureScanner::mediaSuffix(path)));
+    }
+    return coders;
+  }));
   m_probes.push_back(std::move(probe));
+  return true;
+}
+
+void MediaMetadataIndex::startImageProcess(Probe* probe, const QStringList& coders) {
+  if (m_stopping->load() || probe->parsing || probe->finished) return;
+  if (probe->cancelled) {
+    finishProbe(probe, {});
+    return;
+  }
+  QStringList arguments = {QStringLiteral("identify"), QStringLiteral("-ping"),
+                           QStringLiteral("-quiet")};
+  bool any = false;
+  for (int index = 0; index < probe->batch.size(); ++index) {
+    // A file with no coder is left out, and so counts as one that could not
+    // be read: it is not asked again until it changes.
+    const QString coder = coders.value(index);
+    if (coder.isEmpty()) continue;
+    any = true;
+    arguments.append({QStringLiteral("-format"),
+                      QStringLiteral("%1%2\\n%[EXIF:DateTimeOriginal]\\n"
+                                     "%[EXIF:DateTimeDigitized]\\n%[EXIF:Make]\\n"
+                                     "%[EXIF:Model]\\n%[EXIF:LensModel]\\n")
+                          .arg(QString::fromLatin1(kImageRecordPrefix))
+                          .arg(index),
+                      MagickProbe::argument(coder, probe->batch.at(index).path)});
+  }
+  if (!any) {
+    processFinished(probe, false);
+    return;
+  }
+  probe->process->setArguments(arguments);
+  launch(probe);
+}
+
+void MediaMetadataIndex::launch(Probe* probe) {
+  QProcess* process = probe->process.get();
+  probe->launched = true;
   process->start(QIODevice::ReadOnly);
   if (process->state() != QProcess::NotRunning) {
     lowerPriority(process->processId());
-    raw->timeout.start();
+    probe->timeout.start();
   }
-  return true;
 }
 
 void MediaMetadataIndex::processFinished(Probe* probe, bool successful) {
@@ -709,7 +765,7 @@ void MediaMetadataIndex::processFinished(Probe* probe, bool successful) {
   }
   probe->parsing = true;
   probe->timeout.stop();
-  const QByteArray output = probe->process->readAllStandardOutput();
+  const QByteArray output = probe->launched ? probe->process->readAllStandardOutput() : QByteArray();
   if (probe->cancelled) {
     finishProbe(probe, {});
     return;
@@ -783,9 +839,7 @@ void MediaMetadataIndex::cancelStaleProbes() {
     }
     probe->cancelled = true;
     probe->stop->store(true);
-    if (probe->process && probe->process->state() != QProcess::NotRunning) {
-      probe->process->kill();
-    }
+    if (probe->process) MagickProbe::stop(probe->process.get());
   }
 }
 
