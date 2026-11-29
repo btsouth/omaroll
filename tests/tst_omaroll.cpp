@@ -17042,6 +17042,25 @@ private slots:
     QCOMPARE(reloaded.tagPaths(QStringLiteral("animals/Pets/Cat")), QStringList{file});
   }
 
+  void renamingATagUnderAParentOnlyFilesCarryKeepsItsSpelling() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto profile = scratchProfile(dir);
+    const QString dog = embeddedFixture(dir, QStringLiteral("dog.png"));
+    const QString flower = embeddedFixture(dir, QStringLiteral("flower.png"));
+    AppSettings settings;
+    settings.setEmbedded({embeddedUpdate(dog, {QStringLiteral("Animals/Dog")})});
+    QVERIFY(settings.createTag(QStringLiteral("Flower")));
+    QVERIFY(settings.addTag(QStringLiteral("Flower"), {flower}));
+    QVERIFY(settings.renameTag(QStringLiteral("Flower"), QStringLiteral("animals/Cat")));
+    const QStringList names = settings.tagNames();
+    QVERIFY2(names.contains(QStringLiteral("Animals/Cat")), qPrintable(names.join(u',')));
+    QVERIFY2(names.contains(QStringLiteral("Animals/Dog")), qPrintable(names.join(u',')));
+    QVERIFY2(!names.contains(QStringLiteral("animals")), qPrintable(names.join(u',')));
+    QCOMPARE(settings.tagPaths(QStringLiteral("Animals/Cat")), QStringList{flower});
+    QCOMPARE(settings.tagsForPath(dog), QStringList{QStringLiteral("Animals/Dog")});
+  }
+
   void hidingAKeywordAcrossManyFilesReadsNoFiles() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

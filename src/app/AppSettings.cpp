@@ -1697,14 +1697,10 @@ bool AppSettings::renameTag(const QString& oldName, const QString& newName) {
     const QString leaf = segments.takeLast();
     QString parent;
     for (const QString& segment : std::as_const(segments)) {
-      QString level = (parent.isEmpty() ? QString() : parent + QLatin1Char('/')) + segment;
-      for (const QString& existing : m_tags.keys()) {
-        if (existing.compare(level, Qt::CaseInsensitive) == 0) {
-          level = existing;
-          break;
-        }
-      }
-      parent = level;
+      const QString level = (parent.isEmpty() ? QString() : parent + QLatin1Char('/')) + segment;
+      // Local tags and those only files carry alike.
+      const QString existing = existingTag(level);
+      parent = existing.isEmpty() ? level : existing;
     }
     target = (parent.isEmpty() ? QString() : parent + QLatin1Char('/')) + leaf;
     if (target == oldName) return false;
