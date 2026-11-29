@@ -436,6 +436,10 @@ public:
   // Writes settings still held in memory, for a process that is about to
   // stop being the running instance.
   void sync() { syncOrganization(); }
+  // Writes the snapshot still owed and waits for it, then takes no more, so a
+  // process that has handed the instance on cannot later replace a backup the
+  // next instance wrote. The destructor does the same.
+  void finishBackups();
   // How long after the last organization change today's snapshot is taken
   // again. Tests shorten it.
   void setBackupRefreshDelay(int milliseconds) { m_snapshotRefreshDelay = milliseconds; }
@@ -694,6 +698,8 @@ private:
   // after the first change it has not taken.
   QElapsedTimer m_snapshotDirtySince;
   int m_snapshotRefreshDelay = 3 * 60 * 1000;
+  // Set by finishBackups: no snapshot is scheduled after it.
+  bool m_backupsFinished = false;
   int m_snapshotMaxWait = 15 * 60 * 1000;
   void startSnapshotRefresh();
   // Until the launch check reports, and while organization looks incomplete,

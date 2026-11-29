@@ -519,8 +519,12 @@ AppSettings::AppSettings(QObject* parent)
 }
 
 AppSettings::~AppSettings() {
-  // A clean exit takes the refresh still waiting; the backup writer then
-  // finishes its queue before it is destroyed.
+  finishBackups();
+}
+
+void AppSettings::finishBackups() {
+  if (m_backupsFinished) return;
+  // A clean exit takes the refresh still waiting.
   m_snapshotRefresh.stop();
   m_healthPoll.stop();
   flushBackups();
@@ -528,6 +532,8 @@ AppSettings::~AppSettings() {
   // still owed, so the exit tries once more.
   noteSnapshotFailure();
   if (m_snapshotDirty && !snapshotsHeld()) scheduleDailySnapshot(true);
+  m_backupWriter->flush();
+  m_backupsFinished = true;
 }
 
 void AppSettings::noteSnapshotFailure() {
@@ -2793,7 +2799,7 @@ QString AppSettings::keepCurrentOrganization() {
 
 void AppSettings::scheduleDailySnapshot(bool replace) {
   const QDate today = QDate::currentDate();
-  if (settingsStatus() != QSettings::NoError || (!replace && m_snapshotDate == today)) return;
+  if (m_backupsFinished || settingsStatus() != QSettings::NoError || (!replace && m_snapshotDate == today)) return;
   // Retried on the next start if the write fails, not on every save.
   m_snapshotDate = today;
   // Encoding is quick; the directory work and the synced writes are not.

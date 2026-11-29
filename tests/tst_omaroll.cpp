@@ -4712,6 +4712,33 @@ private slots:
     QVERIFY2(saved, "the refresh waited for the editing to stop");
   }
 
+  // A process handing the instance on writes its owed snapshot first, and
+  // nothing after: the next instance's backup is not replaced by it.
+  void finishedBackupsLeaveTheNextInstancesSnapshotAlone() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto reset = scratchProfile(dir);
+    QString daily;
+    QByteArray successor;
+    {
+      AppSettings settings;
+      QVERIFY(settings.createAlbum(QStringLiteral("Start")));
+      settings.flushBackups();
+      daily = todaysSnapshot(settings);
+      // Owed: the refresh is minutes away.
+      QVERIFY(settings.createTag(QStringLiteral("Outgoing")));
+      settings.finishBackups();
+      QVERIFY(readAllOf(daily).contains("Outgoing"));
+      successor = readAllOf(daily).replace("Outgoing", "Incoming");
+      writeSmallFile(daily, successor);
+      // A change that still reaches it is saved, but takes no snapshot.
+      QVERIFY(settings.createTag(QStringLiteral("Late")));
+      settings.flushBackups();
+      QCOMPARE(readAllOf(daily), successor);
+    }
+    QCOMPARE(readAllOf(daily), successor);
+  }
+
   static QString beforeChangeSnapshot(const AppSettings& settings, const QDate& day = QDate::currentDate()) {
     return QDir(settings.backupDirectory())
         .filePath(QStringLiteral("before-change-%1.json").arg(day.toString(Qt::ISODate)));
