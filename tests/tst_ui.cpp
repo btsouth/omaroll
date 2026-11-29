@@ -1066,6 +1066,13 @@ private slots:
 
   // Every test starts from the plain grid with nothing selected.
   void init() {
+    // Every test starts with the library window active. Offscreen activates
+    // any window it shows; on xcb without a window manager a window that was
+    // hidden, or that lost focus to a test's own window, stays inactive, and
+    // its shortcuts and focus then ignore the keys a test sends.
+    if (!m_window->isVisible()) m_window->show();
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
     for (const auto& name : {QStringLiteral("libraryContextMenu"), QStringLiteral("detailContextMenu")}) {
       if (QObject* menu = m_window->findChild<QObject*>(name)) QMetaObject::invokeMethod(menu, "close");
     }
