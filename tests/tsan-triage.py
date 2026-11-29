@@ -351,7 +351,8 @@ def pool_queue_page(block, stacks, threads):
     """QThreadPool's queue page: QThreadPoolPrivate::enqueueTask makes it with
     operator new on the submitting thread, and QThreadPoolThread::run deletes
     it on a pooled thread, both under QThreadPool's mutex. Qt 6.12.1 no longer
-    exports enqueueTask, so its frame can be unnamed. Only operator new and
+    exports enqueueTask, so its frame can be unnamed, called straight from
+    our code where QThreadPool::start was inlined. Only operator new and
     delete count, never malloc and free, which Qt's strings and containers
     use; and the delete must come straight from the pool's own loop, with no
     task destructor (ours, from the headers) between."""
@@ -366,8 +367,13 @@ def pool_queue_page(block, stacks, threads):
         deleted = freed[0][0].startswith("operator delete") and freed[0][1].startswith("omaroll")
         newed = made[0][0].startswith("operator new") and made[0][1].startswith("omaroll")
         by_pool = freed[1][0] == "<null>" and freed[1][1].startswith("libQt6Core")
+        # An unnamed frame must be called straight from our code, as
+        # enqueueTask is when the pool's start is inlined there. A named Qt
+        # entry point under it (QVariant, QObject) means Qt allocated
+        # something of ours.
+        unnamed_enqueue = made[1][0] == "<null>" and (len(made) == 2 or made[2][1].startswith("omaroll"))
         by_enqueue = made[1][1].startswith("libQt6Core") and (
-            made[1][0] == "<null>" or made[1][0].startswith("QThreadPoolPrivate::enqueueTask("))
+            unnamed_enqueue or made[1][0].startswith("QThreadPoolPrivate::enqueueTask("))
         if deleted and newed and by_pool and by_enqueue:
             return True
     return False
