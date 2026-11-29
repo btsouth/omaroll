@@ -12271,6 +12271,14 @@ private slots:
              QStringLiteral("heic"));
     QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("holiday.tpic"), postscript), QStringLiteral("tpic")),
              QStringLiteral("tga"));
+    // A packed DIB has no signature of its own, and a BMP under that name
+    // keeps its own.
+    const QByteArray packedDib = QByteArray::fromHex("28000000040000000400000001001800");
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("packed.dib"), packedDib), QStringLiteral("dib")),
+             QStringLiteral("dib"));
+    QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("bitmap.dib"), "BM" + QByteArray(14, '\0')),
+                                   QStringLiteral("dib")),
+             QStringLiteral("bmp"));
 
     // A listed picture under another listed name is read as what it is.
     QCOMPARE(MagickProbe::coderFor(file(QStringLiteral("shot.jpg"), png), QStringLiteral("jpg")),

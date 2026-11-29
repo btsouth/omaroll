@@ -14,13 +14,15 @@ namespace MagickProbe {
 
 QString coderForSuffix(const QString& suffix) {
   // Every listed raster suffix, under the coder ImageMagick reads it with.
-  // "svg" and "svgz" are left out on purpose.
+  // "svg" and "svgz" are left out on purpose. A packed .dib starts with its
+  // information header and only the DIB coder reads it; a BMP named .dib
+  // still reads as BMP from its signature.
   static const QHash<QString, QString> coders = {
       {QStringLiteral("jpg"), QStringLiteral("jpeg")},  {QStringLiteral("jpeg"), QStringLiteral("jpeg")},
       {QStringLiteral("jpe"), QStringLiteral("jpeg")},  {QStringLiteral("jfif"), QStringLiteral("jpeg")},
       {QStringLiteral("png"), QStringLiteral("png")},   {QStringLiteral("webp"), QStringLiteral("webp")},
       {QStringLiteral("gif"), QStringLiteral("gif")},   {QStringLiteral("bmp"), QStringLiteral("bmp")},
-      {QStringLiteral("dib"), QStringLiteral("bmp")},   {QStringLiteral("avif"), QStringLiteral("avif")},
+      {QStringLiteral("dib"), QStringLiteral("dib")},   {QStringLiteral("avif"), QStringLiteral("avif")},
       {QStringLiteral("avifs"), QStringLiteral("avif")}, {QStringLiteral("heic"), QStringLiteral("heic")},
       {QStringLiteral("heif"), QStringLiteral("heic")}, {QStringLiteral("hif"), QStringLiteral("heic")},
       {QStringLiteral("tiff"), QStringLiteral("tiff")}, {QStringLiteral("tif"), QStringLiteral("tiff")},
