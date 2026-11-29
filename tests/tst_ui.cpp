@@ -6921,7 +6921,7 @@ private slots:
     QVERIFY(duplicatesRow);
     click(duplicatesRow);
     QTRY_VERIFY(m_library->duplicatesOnly());
-    QTRY_VERIFY_WITH_TIMEOUT(!m_duplicates->scanning(), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(m_duplicates->ready() && !m_captures->scanning(), 15000);
 
     // initTestCase deliberately copied alpine-dawn.jpg under an odd filename.
     // The duplicate view finds those two, keeps both files, and groups them.
@@ -9314,7 +9314,10 @@ private slots:
   void keepingOneExactDuplicateMovesOnlyTheOtherCopyToTrash() {
     QVERIFY(QFileInfo::exists(m_oddPath));
     m_library->setDuplicatesOnly(true);
-    QTRY_VERIFY_WITH_TIMEOUT(!m_duplicates->scanning(), 15000);
+    // Not just "not scanning": a model change from the test before leaves a
+    // rescan waiting on its debounce timer, and the groups are stale until it
+    // has run. Ready means active, nothing pending and no scan in flight.
+    QTRY_VERIFY_WITH_TIMEOUT(m_duplicates->ready() && !m_captures->scanning(), 15000);
     const QStringList matchingOriginals = m_duplicates->otherCopies(m_oddPath);
     QVERIFY(!matchingOriginals.isEmpty());
     const QString kept = matchingOriginals.first();
