@@ -77,6 +77,7 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPointingDevice>
+#include <QCursor>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -13277,6 +13278,17 @@ int main(int argc, char* argv[]) {
   qputenv("QT_QPA_PLATFORM",
           qgetenv("OMAROLL_TEST_QPA_PLATFORM") == "xcb" ? "xcb" : "offscreen");
   QGuiApplication application(argc, argv);
+  // Xvfb has a real pointer of its own, parked at the centre of the screen and
+  // so inside the windows the tests show. Whenever a window under it is
+  // resized or mapped, X sends that window Leave and Enter at the pointer,
+  // and Qt moves the hover there, away from where the test last moved the
+  // mouse. A late one lands in a later test and takes its hover. Park the
+  // pointer in the far corner, outside every window, before any is shown.
+  if (QGuiApplication::platformName() == QLatin1String("xcb")) {
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+      QCursor::setPos(screen, screen->geometry().bottomRight());
+    }
+  }
   if (!QMediaDevices::audioOutputs().isEmpty()) {
     QTextStream(stderr) << "Refusing playback tests with audio outputs available\n";
     return 1;
