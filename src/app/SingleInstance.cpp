@@ -199,14 +199,14 @@ SingleInstance::SingleInstance(const QString& serverName, QObject* parent)
         digest(runtime + QLatin1Char('\n') + (wayland.isEmpty() ? "x11:" : "wayland:") + display);
     const QString temporary = QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(identity);
     // Versions before the acknowledgement, which accept by hanging up.
-    m_legacy.append({QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(
-                         qEnvironmentVariable("WAYLAND_DISPLAY", QStringLiteral("x11"))),
-                     true});
+    m_legacy.append(Legacy{QStringLiteral("omaroll-%1-%2").arg(getuid()).arg(
+                               qEnvironmentVariable("WAYLAND_DISPLAY", QStringLiteral("x11"))),
+                           true});
     // The endpoint and its lock live in the runtime directory. Versions up
     // to 1.20 kept them in the temporary directory, and one may be running.
     if (const QString endpoint = runtimeEndpoint(runtime, identity); !endpoint.isEmpty()) {
       m_serverName = endpoint;
-      m_legacy.append({temporary, false});
+      m_legacy.append(Legacy{temporary, false});
       lockPath = endpoint + QStringLiteral(".lock");
     } else {
       m_serverName = temporary;

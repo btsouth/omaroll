@@ -443,7 +443,7 @@ QList<QList<int>> SimilarityIndex::group(const QList<Signature>& signatures,
     }
     if (!joined) {
       sameHash.append(int(clumps.size()));
-      clumps.append({index, {index}, {}});
+      clumps.append(Clump{index, {index}, {}});
     }
   }
 
