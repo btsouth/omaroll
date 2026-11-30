@@ -55,6 +55,18 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.20.1" date="2026-11-29">
+      <description>
+        <p>Security, reliability and keyboard fixes.</p>
+        <ul>
+          <li>A picture that is really a PostScript or PDF file is no longer handed to Ghostscript</li>
+          <li>The single instance socket moved from /tmp into the user's runtime folder</li>
+          <li>Pictures saved over by an editor stay in their albums and tags</li>
+          <li>Permanent delete takes the .xmp sidecar along and says so</li>
+          <li>Compare is now U, and file keys no longer act on the grid from the sidebar</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.20.0" date="2026-11-16">
       <description>
         <p>Albums, tags and dates in the sidebar, and tags and albums edited where you look at a file.</p>
