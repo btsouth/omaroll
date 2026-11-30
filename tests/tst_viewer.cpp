@@ -5968,6 +5968,8 @@ private slots:
     QFETCH(QSize, size);
     open({media(video ? QStringLiteral("clip.mp4") : QStringLiteral("Shot 1.jpg"))});
     m_window->resize(size);
+    // On xcb the resize lands only after the X server answers.
+    QTRY_COMPARE(m_window->size(), size);
     QObject* help = m_window->findChild<QObject*>(QStringLiteral("viewerShortcutHelp"));
     QVERIFY(help);
     QTest::keyClick(m_window, Qt::Key_Question, Qt::ShiftModifier);
