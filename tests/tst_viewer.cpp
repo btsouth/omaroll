@@ -855,6 +855,7 @@ private slots:
     const auto restore = qScopeGuard([&] { m_window->resize(before); });
     open({media(QStringLiteral("Shot 1.jpg"))});
     m_window->resize(320, 240);
+    QTRY_COMPARE(m_window->size(), QSize(320, 240));
     QTest::keyClick(m_window, Qt::Key_I);
     QQuickItem* panel = item(QStringLiteral("viewerInfoPanel"));
     QVariantList lines;
@@ -5758,6 +5759,7 @@ private slots:
     QVERIFY(QFile::link(target, alias));
     open({target});
     m_window->resize(windowSize);
+    QTRY_COMPARE(m_window->size(), windowSize);
     m_session->setDeletionPaths({{target, alias}});
     QTRY_VERIFY(prop("imageReady").toBool());
     // Exercise the helper's Qt fallback without a compositor clipboard process.
@@ -6280,6 +6282,7 @@ private slots:
     open({first, second});
     QCOMPARE(m_session->path(), first);
     m_window->resize(420, 300);
+    QTRY_COMPARE(m_window->size(), QSize(420, 300));
     QTest::keyClick(m_window, Qt::Key_I);
     QQuickItem* panel = item(QStringLiteral("viewerInfoPanel"));
     QTRY_VERIFY(panel->isVisible());
