@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.20.1
+
+Security, reliability and keyboard fixes.
+[Install or update](https://github.com/btsouth/omaroll#install-or-update).
+
+### Security
+
+- A picture that is really a PostScript or PDF file is no longer handed to
+  Ghostscript by ImageMagick while Omaroll reads its date or details.
+- The single instance socket moved out of `/tmp` into your runtime folder,
+  where only you can reach it, and a launch only hands its files to an
+  Omaroll running as you.
+
+### Changed
+
+- Compare is now `U`. `K` was bound to both Move up and Compare, and only
+  Compare ran; `K` now moves up.
+
+### Fixed
+
+- A picture saved by an editor that writes a new file over the old one, such
+  as GIMP or Pinta, stays in its albums and tags.
+- A file in an album that was moved and could not be read no longer lets a
+  new file at its old path take its place.
+- Permanent delete takes the picture's `.xmp` sidecar, linked ones included,
+  and the prompt says so. A sidecar that could not be deleted is reported.
+- Renaming a tag to a path such as `Animals/cat` beside a tag `animals` keeps
+  the existing spelling instead of making a second parent.
+- File keys such as `Shift+Del`, `V` and `Ctrl+H` no longer act on the grid
+  while the sidebar has the keyboard.
+- Opening Omaroll while it is quitting starts it, and the last backup is
+  written before the new window takes over.
+- A sidebar row asked for while the library was still updating is shown
+  reliably.
+- Restore last good backup, with only the copies kept before restores left,
+  uses the newest one even when two were kept moments apart.
+
 ## 1.20.0
 
 Albums, tags and dates in the sidebar, tags and albums edited where you look

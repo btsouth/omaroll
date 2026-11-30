@@ -2,8 +2,8 @@
 
 ## Latest release
 
-[Omaroll 1.20.0](https://github.com/btsouth/omaroll/releases/tag/v1.20.0), dated
-16 November 2026. See the [changelog](../CHANGELOG.md#1200) for what it includes.
+[Omaroll 1.20.1](https://github.com/btsouth/omaroll/releases/tag/v1.20.1), dated
+29 November 2026. See the [changelog](../CHANGELOG.md#1201) for what it includes.
 
 The release provides x86_64 and aarch64 Arch packages, a source archive and
 PKGBUILD, with checksums and signed build provenance. Installation and
@@ -11,8 +11,10 @@ verification commands are in the [README](../README.md#install-or-update).
 
 ## Current work
 
-Version 1.20.0 puts albums, tags and dates in the sidebar, adds Jump to date
-and a date scrubber, and lets tags and albums be edited from the preview, the
+Version 1.20.1 fixes two security issues, keeps pictures saved over by an
+editor in their albums and tags, and fixes keyboard and delete bugs. Version
+1.20.0 put albums, tags and dates in the sidebar, added Jump to date
+and a date scrubber, and let tags and albums be edited from the preview, the
 viewer and Organize, with undo. It was checked on a real Omarchy desktop with
 AMD graphics, and every menu, popup and sheet was opened in an isolated
 desktop in dark and light themes. Not checked: dragging a file out to another
