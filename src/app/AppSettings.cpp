@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
@@ -2509,6 +2510,29 @@ QDateTime modifiedStamp(const QDir& dir, const QString& name) {
   return QFileInfo(dir.filePath(name)).lastModified(QTimeZone::UTC);
 }
 
+// before-restore-20261108T101530123Z-000001-<uuid>.json carries the time it
+// was kept and, within one millisecond, the order. File times cannot order
+// them: copies kept moments apart can share one.
+constexpr QLatin1StringView kBeforeRestore("before-restore-");
+QString beforeRestoreName() {
+  static std::atomic<quint32> sequence{0};
+  return kBeforeRestore + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd'T'HHmmsszzz'Z'"))
+         + QLatin1Char('-') + QString::number(++sequence % 1000000).rightJustified(6, QLatin1Char('0'))
+         + QLatin1Char('-') + QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral(".json");
+}
+
+// Copies kept by earlier versions are named only by a UUID; their file time
+// is all there is.
+QDateTime beforeRestoreStamp(const QDir& dir, const QString& name) {
+  const QString stamp = name.mid(kBeforeRestore.size(), 19);
+  const QDate date = QDate::fromString(stamp.left(8), QStringLiteral("yyyyMMdd"));
+  const QTime time = QTime::fromString(stamp.mid(9, 9), QStringLiteral("HHmmsszzz"));
+  if (stamp.size() == 19 && stamp.at(8) == QLatin1Char('T') && stamp.at(18) == QLatin1Char('Z') &&
+      date.isValid() && time.isValid())
+    return QDateTime(date, time, QTimeZone::UTC);
+  return modifiedStamp(dir, name);
+}
+
 // Newest first. A stamp after `now` comes from a clock that ran ahead; such
 // files sort as the oldest, so they cannot push out a current snapshot.
 QStringList newestFirst(const QDir& dir, const QString& pattern, const QDateTime& now,
@@ -2525,7 +2549,8 @@ QStringList newestFirst(const QDir& dir, const QString& pattern, const QDateTime
   }
   std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
     if (a.current != b.current) return a.current;
-    return a.at > b.at;
+    if (a.at != b.at) return a.at > b.at;
+    return a.name > b.name;
   });
   QStringList names;
   for (const Entry& entry : std::as_const(entries)) names.append(entry.name);
@@ -2772,8 +2797,7 @@ QString AppSettings::keepCurrentOrganization() {
     // Without that copy, replacing today's snapshot would lose it, so nothing
     // changes and the warning stays.
     const QDir dir(backupDirectory());
-    const QString name = QStringLiteral("before-restore-%1.json")
-                             .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    const QString name = beforeRestoreName();
     if (!QFile::copy(m_suspectSnapshot, dir.filePath(name))) {
       QFile::remove(dir.filePath(name));
       return QStringLiteral("Could not keep a copy of the fuller backup, so nothing was changed. "
@@ -2781,7 +2805,7 @@ QString AppSettings::keepCurrentOrganization() {
     }
     QFile::setPermissions(dir.filePath(name), kOwnerOnly);
     pruneBackups(dir, QStringLiteral("before-restore-*.json"), kBeforeRestoreBackups,
-                 QDateTime::currentDateTimeUtc(), name, modifiedStamp);
+                 QDateTime::currentDateTimeUtc(), name, beforeRestoreStamp);
     m_organizationSuspect = false;
     m_suspectSnapshot.clear();
     m_snapshotDirty = false;
@@ -2812,12 +2836,11 @@ bool AppSettings::saveBeforeRestore(const OrganizationState& state) {
   flushBackups();
   const QString path = backupDirectory();
   if (!prepareBackupDirectory(path)) return false;
-  const QString name = QStringLiteral("before-restore-%1.json")
-                           .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+  const QString name = beforeRestoreName();
   const QDir dir(path);
   if (!writeBackupFile(dir.filePath(name), encodeOrganization(state))) return false;
   pruneBackups(dir, QStringLiteral("before-restore-*.json"), kBeforeRestoreBackups,
-               QDateTime::currentDateTimeUtc(), name, modifiedStamp);
+               QDateTime::currentDateTimeUtc(), name, beforeRestoreStamp);
   return true;
 }
 
@@ -2877,7 +2900,7 @@ QVariantMap AppSettings::restoreLastGoodBackup() {
   QStringList scheduled;
   for (const Candidate& candidate : std::as_const(candidates)) scheduled.append(candidate.name);
   const QStringList fallback = newestFirst(dir, QStringLiteral("before-restore-*.json"),
-                                           QDateTime::currentDateTimeUtc(), modifiedStamp);
+                                           QDateTime::currentDateTimeUtc(), beforeRestoreStamp);
   for (const QString& name : scheduled + fallback) {
     QVariantMap result = importOrganization(dir.filePath(name));
     // An older snapshot cannot help when the restore itself could not be saved.

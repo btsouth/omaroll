@@ -34,6 +34,8 @@ Security, reliability and keyboard fixes.
   written before the new window takes over.
 - A sidebar row asked for while the library was still updating is shown
   reliably.
+- Restore last good backup, with only the copies kept before restores left,
+  uses the newest one even when two were kept moments apart.
 
 ## 1.20.0
 

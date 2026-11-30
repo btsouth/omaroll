@@ -5415,6 +5415,37 @@ private slots:
     QVERIFY(settings.albumNames().contains(QStringLiteral("Later")));
   }
 
+  // Copies kept moments apart can share a file time, and a copy or a sync can
+  // change it. The copy kept last is still the one restored.
+  void theLastBeforeRestoreCopyIsUsedWhateverItsFileTime() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto reset = scratchProfile(dir);
+    AppSettings settings;
+    QVERIFY(settings.createAlbum(QStringLiteral("First")));
+    QVERIFY(settings.snapshotOrganization(QDate::currentDate(), true));
+    QVERIFY(settings.createAlbum(QStringLiteral("Second")));
+    QVERIFY(settings.snapshotOrganization(QDate::currentDate(), true));
+    settings.flushBackups();
+    QDir backups(settings.backupDirectory());
+    const QStringList kept = backups.entryList({QStringLiteral("before-restore-*.json")}, QDir::Files);
+    QCOMPARE(kept.size(), 2);
+    // The last copy gets the older file time.
+    const QDateTime earlier = QDateTime::currentDateTimeUtc().addSecs(-60);
+    for (const QString& name : kept) {
+      QFile file(backups.filePath(name));
+      QVERIFY(file.open(QIODevice::ReadWrite));
+      const bool last = file.readAll().contains("Second");
+      QVERIFY(file.setFileTime(last ? earlier : earlier.addSecs(30), QFileDevice::FileModificationTime));
+    }
+    // Only the before-restore copies are left, and the first holds no Second.
+    for (const QString& name : backups.entryList({QStringLiteral("daily-*.json"), QStringLiteral("weekly-*.json"),
+                                                  QStringLiteral("before-change-*.json")}, QDir::Files))
+      QVERIFY(backups.remove(name));
+    QVERIFY(settings.restoreLastGoodBackup().value(QStringLiteral("ok")).toBool());
+    QVERIFY(settings.albumNames().contains(QStringLiteral("Second")));
+  }
+
   // Snapshots written while the clock ran ahead must not push out today's,
   // and they are the first to go as real days pass.
   void organizationSnapshotsFromAClockThatRanAheadAgeOutFirst() {
