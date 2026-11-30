@@ -110,7 +110,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build/release --parallel 4 --output-on-failure --output-junit test-results.xml
       - name: Test rendered media with Mesa OpenGL
-        run: xvfb-run -a bash tests/run-opengl.sh build/release
+        run: bash tests/run-opengl.sh build/release
       # Software rendering and decoding, so these are several times a
       # desktop's numbers (docs/performance/README.md). The budgets catch a
       # stage that starts waiting on something, not a few milliseconds.
