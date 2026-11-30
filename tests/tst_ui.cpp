@@ -77,10 +77,10 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QPointingDevice>
+#include <QCursor>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QQmlIncubationController>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -1049,14 +1049,18 @@ private slots:
     m_pdfs->shutdown();
     m_raws->shutdown();
     m_large->shutdown();
-    // An asynchronous Loader or delegate still incubating when the engine is
-    // deleted takes the object tree it was building with it: LeakSanitizer
-    // reports the whole window under Qt 6.12.1. Let it finish first.
-    if (QQmlIncubationController* incubation = m_engine->incubationController()) {
-      QTRY_COMPARE_WITH_TIMEOUT(incubation->incubatingObjectCount(), 0, 10000);
-    }
     delete m_engine;
     m_engine = nullptr;
+    // A view with reuseItems drains its delegate pool with deleteLater as it
+    // goes. Pooled rows have no parent, so nothing else deletes them, and no
+    // event loop runs after this to do it: LeakSanitizer then reports them
+    // and every tile in them.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    // A thumbnail in a pooled row can finish loading just before the engine
+    // goes. Its image reader has then posted the reply back here, and the
+    // reply deletes itself only when that event arrives. Deliver it now that
+    // the rows are gone, or the application drops the event and the reply.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::User);
     // The storyboards are gone; their workers finish saving before the
     // cache and the pools go away.
     Storyboard::shutdown();
@@ -1066,6 +1070,13 @@ private slots:
 
   // Every test starts from the plain grid with nothing selected.
   void init() {
+    // Every test starts with the library window active. Offscreen activates
+    // any window it shows; on xcb without a window manager a window that was
+    // hidden, or that lost focus to a test's own window, stays inactive, and
+    // its shortcuts and focus then ignore the keys a test sends.
+    if (!m_window->isVisible()) m_window->show();
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
     for (const auto& name : {QStringLiteral("libraryContextMenu"), QStringLiteral("detailContextMenu")}) {
       if (QObject* menu = m_window->findChild<QObject*>(name)) QMetaObject::invokeMethod(menu, "close");
     }
@@ -13259,11 +13270,25 @@ private:
 // Offscreen unconditionally, not just under ctest. Run by hand on a live
 // session this would open a real window on the desktop, be resized by the
 // tiling compositor, and click the wrong things.
+// The one exception is tests/run-opengl.sh, which sets
+// OMAROLL_TEST_QPA_PLATFORM=xcb and runs the suite on a private Xvfb display.
 int main(int argc, char* argv[]) {
   configureVideoPlayback();
   disableHeadlessAudio();
-  qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QPA_PLATFORM",
+          qgetenv("OMAROLL_TEST_QPA_PLATFORM") == "xcb" ? "xcb" : "offscreen");
   QGuiApplication application(argc, argv);
+  // Xvfb has a real pointer of its own, parked at the centre of the screen and
+  // so inside the windows the tests show. Whenever a window under it is
+  // resized or mapped, X sends that window Leave and Enter at the pointer,
+  // and Qt moves the hover there, away from where the test last moved the
+  // mouse. A late one lands in a later test and takes its hover. Park the
+  // pointer in the far corner, outside every window, before any is shown.
+  if (QGuiApplication::platformName() == QLatin1String("xcb")) {
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+      QCursor::setPos(screen, screen->geometry().bottomRight());
+    }
+  }
   if (!QMediaDevices::audioOutputs().isEmpty()) {
     QTextStream(stderr) << "Refusing playback tests with audio outputs available\n";
     return 1;
