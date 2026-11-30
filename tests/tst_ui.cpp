@@ -5273,8 +5273,10 @@ private slots:
     m_window->resize(560, 420);
     QTRY_VERIFY(!item("subtitleOffsetControls")->isVisible());
     // Nor does it squeeze the scrub below its minimum on the way down.
+    // On xcb each resize lands only after the X server answers.
     for (int width = 1280; width >= 560; width -= 20) {
       m_window->resize(width, 820);
+      QTRY_COMPARE(m_window->width(), width);
       QCoreApplication::processEvents();
       if (item("subtitleOffsetControls")->isVisible()) {
         QVERIFY2(item("videoSeek")->width() >= 120,
@@ -5286,6 +5288,7 @@ private slots:
     int narrowest = 560;
     for (; narrowest <= 1280 && !item("subtitleOffsetControls")->isVisible(); narrowest += 2) {
       m_window->resize(narrowest, 820);
+      QTRY_COMPARE(m_window->width(), narrowest);
       QCoreApplication::processEvents();
     }
     QVERIFY(item("subtitleOffsetControls")->isVisible());
