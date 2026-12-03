@@ -12972,6 +12972,13 @@ private slots:
       QTRY_COMPARE(recorded(QStringLiteral("omaview")), "open\n" + source.toUtf8() + '\n');
       QCOMPARE(labelOf(registry, QStringLiteral("view"), source), QStringLiteral("Open in Media Viewer"));
     }
+    // Without Omarchy's list (4.5, plain Arch), an installed Omaview still
+    // wins over imv.
+    QVERIFY(QFile::remove(dir.filePath(QStringLiteral("omarchy/default/applications/mimeapps.list"))));
+    {
+      ActionRegistry registry(nullptr);
+      QCOMPARE(registry.labelFor(QStringLiteral("view")), QStringLiteral("Open in Media Viewer"));
+    }
     // An editor the user set still wins over Omasnap.
     QVERIFY(install(QStringLiteral("my-editor")));
     QVERIFY(qputenv("OMARCHY_SCREENSHOT_EDITOR", "my-editor"));

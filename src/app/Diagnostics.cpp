@@ -160,7 +160,8 @@ QVariantList missing(const Sources& sources) {
   for (const QString& editor : rawEditors) anyRawEditor |= present.contains(editor);
   // Annotate and the full-size view each take whichever of two tools is
   // there. With neither, suggest the one this system can install: Omasnap,
-  // and Omaview where Omarchy ships it (4.6 on), imv elsewhere.
+  // and Omaview where Omarchy ships it (4.6 on), imv elsewhere. Either one
+  // installed covers its pair.
   const QString omarchyRoot = sources.omarchyPath.isEmpty() ? sources.omarchyInstalled : sources.omarchyPath;
   QFile omarchyDefaults(omarchyRoot + QStringLiteral("/default/applications/mimeapps.list"));
   const bool omarchyShipsOmaview = omarchyDefaults.open(QIODevice::ReadOnly) &&

@@ -856,6 +856,7 @@ private slots:
 
     // The same environment main.cpp builds for --demo and --render.
     const DemoLibrary::Layout layout = DemoLibrary::build();
+    QVERIFY(qputenv("OMASNAP_SCREENSHOT_DIR", layout.pictures.toUtf8()));
     QVERIFY(qputenv("OMARCHY_SCREENSHOT_DIR", layout.pictures.toUtf8()));
     QVERIFY(qputenv("OMARCHY_SCREENRECORD_DIR", layout.videos.toUtf8()));
     QVERIFY(qputenv("XDG_PICTURES_DIR", layout.pictures.toUtf8()));

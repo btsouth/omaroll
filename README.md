@@ -133,7 +133,8 @@ It prints how many types changed and the command that undoes it, even if some
 types could not be changed; add `--verbose` to list every type.
 `omaroll --unset-default` puts back the apps it replaced. PDFs aren't part of
 it: they always open in your document viewer, and if an older Omaroll was your
-PDF app, it gives PDFs back to the app it replaced, or to Papers, once.
+PDF app, it gives PDFs back to the app it replaced, or to your document
+viewer (Papers if it is installed), once.
 Settings has the same choice as **Set as default** and **Restore previous
 apps**, and says how many types changed and which apps were replaced.
 Restoring puts your `mimeapps.list` back as it was, and types you had set

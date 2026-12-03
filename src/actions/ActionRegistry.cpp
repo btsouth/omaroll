@@ -91,10 +91,14 @@ bool omarchyShipsOmaview() {
 }
 
 // Omarchy's own viewer at full size: Omaview since Omarchy 4.6, imv before.
+// Omaview whenever it is installed; with neither, the hint names the one this
+// system can install.
 ActionRegistry::Definition viewRow() {
   using Media = ActionRegistry::Media;
-  const QString viewer = omarchyShipsOmaview() ? firstInstalled({u"omaview"_s, u"imv"_s})
-                                               : firstInstalled({u"imv"_s, u"omaview"_s});
+  const QString viewer = firstInstalled({u"omaview"_s, u"imv"_s}) == u"omaview"_s ||
+                                 (QStandardPaths::findExecutable(u"imv"_s).isEmpty() && omarchyShipsOmaview())
+                             ? u"omaview"_s
+                             : u"imv"_s;
   if (viewer == u"omaview"_s) {
     return {.id = u"view"_s,
             .label = u"Open in Media Viewer"_s,

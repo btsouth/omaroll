@@ -174,12 +174,14 @@ bool ActionLauncher::showInFolder(const QString& path) {
       runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
       return;
     }
-    const auto showItems = [this, service, folder, path] {
+    // A call that has to start the file manager first gets longer, so a slow
+    // cold start doesn't open the folder in a second window as well.
+    const auto showItems = [this, service, folder, path](int timeout) {
       QDBusMessage message = QDBusMessage::createMethodCall(
           service, u"/org/freedesktop/FileManager1"_s,
           u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
       message.setArguments({QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)}, QString()});
-      auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, 2000), this);
+      auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, timeout), this);
       connect(watcher, &QDBusPendingCallWatcher::finished, this,
               [this, folder](QDBusPendingCallWatcher* completed) {
         const QDBusPendingReply<> reply = *completed;
@@ -188,7 +190,7 @@ bool ActionLauncher::showInFolder(const QString& path) {
       });
     };
     if (expectedOwner.isEmpty()) {
-      showItems();
+      showItems(2000);
       return;
     }
     // Another file manager may already hold the generic name. Only the
@@ -204,13 +206,13 @@ bool ActionLauncher::showInFolder(const QString& path) {
       const QDBusPendingReply<uint> reply = *completed;
       completed->deleteLater();
       if (reply.isError()) {
-        if (reply.error().name() == u"org.freedesktop.DBus.Error.NameHasNoOwner"_s) showItems();
+        if (reply.error().name() == u"org.freedesktop.DBus.Error.NameHasNoOwner"_s) showItems(15000);
         else runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
         return;
       }
       const QString running =
           QFileInfo(u"/proc/%1/exe"_s.arg(reply.value())).canonicalFilePath();
-      if (!running.isEmpty() && running == expectedOwner) showItems();
+      if (!running.isEmpty() && running == expectedOwner) showItems(2000);
       else runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
     });
   };

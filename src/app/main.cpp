@@ -173,7 +173,7 @@ Usage:
 
 Pictures and videos open in the viewer, which steps through the rest of their
 folder in name order. Multiple files open as a selection in the supplied
-order. A PDF opens in the desktop's document viewer (Papers on Omarchy), or in
+order. A PDF opens in the desktop's document viewer (Papers from Omarchy 4.6), or in
 the library when none is installed or it cannot be started. A folder or no
 argument at all opens the library. Use -- before filenames that begin with a
 dash. Press ? or F1 in any window for shortcuts.
