@@ -58,9 +58,12 @@ grep -q '^image/png: imv.desktop -> io.github.tsouth89.omaroll.desktop$' <<<"$ou
   fail "--verbose did not list the types: $out"
 grep -qx 'To undo: omaroll --unset-default' <<<"$out" || fail "no undo line with --verbose"
 
-out=$("$omaroll" --set-default pdf)
-grep -qx 'Omaroll now opens 1 type of PDF, replacing Papers.' <<<"$out" || fail "pdf summary: $out"
-grep -qx 'To undo: omaroll --unset-default pdf' <<<"$out" || fail "pdf undo line: $out"
+# PDFs are read in the document viewer, so Omaroll is never made their app.
+if "$omaroll" --set-default pdf >"$scratch/out" 2>"$scratch/err"; then
+  fail "--set-default pdf succeeded: $(cat "$scratch/out")"
+fi
+grep -q 'no longer opens PDFs' "$scratch/err" || fail "pdf refusal: $(cat "$scratch/err")"
+grep -qx 'application/pdf' "$XDG_CONFIG_HOME/set.log" && fail "--set-default pdf asked xdg-mime to set PDFs"
 
 # One type failing still prints the undo for the ones that changed.
 if out=$(FAIL_TYPE=image/png "$omaroll" --set-default images 2>"$scratch/err"); then

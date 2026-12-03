@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.tsouth89.omaroll</id>
   <name>Omaroll</name>
-  <summary>A fast, beautiful image, video, and PDF viewer</summary>
+  <summary>A fast, beautiful image and video viewer and media library</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer id="io.github.tsouth89">
@@ -17,11 +17,12 @@
   <url type="bugtracker">https://github.com/btsouth/omaroll/issues</url>
   <description>
     <p>
-      Omaroll is a local-first image, video and PDF viewer for Omarchy. A picture
-      or video opens in a viewer window that fills with it, with controls that
-      appear when the pointer moves and the rest of its folder in a filmstrip.
-      Opening Omaroll on its own shows the library: photos, screenshots, videos,
-      PDFs, downloads and your own folders together, by day, source or folder.
+      Omaroll is a local-first image and video viewer and media library for
+      Omarchy. A picture or video opens in a viewer window that fills with it,
+      with controls that appear when the pointer moves and the rest of its folder
+      in a filmstrip. Opening Omaroll on its own shows the library: photos,
+      screenshots, videos, PDFs, downloads and your own folders together, by day,
+      source or folder. PDFs open in your document viewer.
     </p>
     <ul>
       <li>Search names, text in pictures and PDFs, captions, tags, albums, folders and cameras</li>

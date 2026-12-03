@@ -131,6 +131,8 @@ add_library(omaroll_core STATIC
   src/matte/MatteComposer.h
   src/matte/MatteProvider.cpp
   src/matte/MatteProvider.h
+  src/pdf/PdfApp.cpp
+  src/pdf/PdfApp.h
   src/pdf/PdfInspector.cpp
   src/pdf/PdfInspector.h
   src/pdf/PdfProvider.cpp
@@ -243,7 +245,6 @@ set(OMAROLL_QML_FILES
   qml/components/PillButton.qml
   qml/components/ConfirmSheet.qml
   qml/components/DetailSheet.qml
-  qml/components/PdfTextSelection.qml
   qml/components/MatteSheet.qml
   qml/components/CorrectionSheet.qml
   qml/components/BatchCorrectionSheet.qml

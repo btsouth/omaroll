@@ -125,10 +125,10 @@ omaroll --set-default
 
 It prints how many types changed and the command that undoes it, even if some
 types could not be changed; add `--verbose` to list every type.
-`omaroll --unset-default` puts back the apps it replaced.
-`omaroll --set-default pdf` does the same for PDFs, and
-`omaroll --unset-default pdf` undoes that. Folders keep opening in your file
-manager.
+`omaroll --unset-default` puts back the apps it replaced. PDFs open in your
+document viewer (Papers on Omarchy); if an older Omaroll was your PDF app, it
+gives PDFs back to the app it replaced, or to Papers, once. Folders keep
+opening in your file manager.
 Settings has the same choice as **Set as default** and **Restore previous
 apps**, and says how many types changed and which apps were replaced.
 Restoring puts your `mimeapps.list` back as it was, and types you had set
@@ -178,7 +178,8 @@ to step through pictures, or Page Up and Page Down to change files while a video
 is playing. `N` renames the file, and Edit in the menu moves or copies it to
 another folder without ever replacing a file there; favourites, ratings,
 albums and tags follow a rename or move. `,` and `.` step a paused GIF or WebP
-one frame at a time, as they do a video. Folders, PDFs and a plain `omaroll` open the library, and so does
+one frame at a time, as they do a video. A PDF opens in your document viewer.
+Folders and a plain `omaroll` open the library, and so does
 `--library` with any file:
 
 ```bash
@@ -276,8 +277,8 @@ Every viewer shortcut is listed in [Shortcuts](docs/shortcuts.md#viewer), and
   phrase or leave out a `-word`. Reuse or clear the private text cache.
 - **Preview images, video and PDFs.** Zoom, pan, rotate and flip pictures, in
   their real colors when they carry a wide-gamut profile; play video with sound,
-  seek-bar previews, frame stepping, speed, audio tracks and subtitles; search PDF
-  text, select words to copy, and switch between continuous scrolling and fit page.
+  seek-bar previews, frame stepping, speed, audio tracks and subtitles; scroll
+  through a PDF's pages, then read it in your document viewer with one click.
 - **Make corrections as copies.** Crop with aspect presets, straighten,
   rotate, flip and resize one image or a selection. Save a copy or copy a region.
   Lossless JPEG turns use `jpegtran` when possible; other corrections save a

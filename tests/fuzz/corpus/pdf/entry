@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name[de]=Dokumente
+Name=Document Viewer
+Type=Application
+Exec=papers %U
+NoDisplay=false
+[Desktop Action new]
+Name=New

@@ -77,17 +77,18 @@ until the viewer closes; subtitle delay resets when the file changes.
 
 ## Library and preview
 
-The library opens with `omaroll` on its own, a folder, a PDF, or `Enter` in
-the viewer. The preview is the built-in viewer inside the library.
+The library opens with `omaroll` on its own, a folder, or `Enter` in the
+viewer. The preview is the built-in viewer inside the library. PDFs open in
+your document viewer, and preview here from their menu.
 
 | Key | Does |
 |---|---|
 | `F9` | Show · hide the folder sidebar (windows at least 760px wide) |
 | arrows · `hjkl` | Move |
 | `Ctrl+↑` `Ctrl+↓` | Previous · next day or month (date sorts). From inside a section, `Ctrl+↑` first goes to its first tile, then to the section before |
-| `Enter` · double click | Open the built-in preview |
+| `Enter` · double click | Open the built-in preview; a PDF opens in your document viewer, or the preview when none is installed |
 | right click | Actions for that file or its selected files |
-| `Space` on the grid or a still/PDF preview | Your preferred action; built-in viewing for new installs, or open document for PDFs |
+| `Space` on the grid or a still/PDF preview | Your preferred action; built-in viewing for new installs, or the document viewer for PDFs (the preview when none is installed) |
 | `Space` in a video or animated-image preview | Play · pause |
 | `←` `→` in a preview | Previous · next file in the same folder |
 | `J` `L` in a video preview | Seek backward · forward five seconds |
@@ -126,8 +127,6 @@ the viewer. The preview is the built-in viewer inside the library.
 | the date pill · `Enter` · `Shift+Enter` | Jump to date: list the months · scroll to one · show only that month |
 | `Alt+1`-`Alt+5` · `Alt+0` | Rate · clear rating, in the grid or the viewer |
 | `Page Up` `Page Down` in a PDF preview | Previous · next page |
-| `Select text` in a PDF, then drag | Pick the words under the pointer |
-| `Ctrl+C` with words picked | Copy them |
 | `X` · `Ctrl+A` | Select · Select all |
 | `Shift` + click · `Ctrl` + click | Select from the last picked tile · add or remove one tile |
 | `Shift+X` | Select the current tile's day or month, or clear it |
@@ -139,7 +138,7 @@ the viewer. The preview is the built-in viewer inside the library.
 | drag | Drop the file, or the whole selection, into another app |
 | `Del` | Move to Trash, with confirm; Undo in the footer or `Ctrl+Z` puts it back |
 | `/` · `R` | Search names, text, tags and folders · Rescan |
-| `Esc` | Leave a PDF text selection, clear the tile selection, then close |
+| `Esc` | Clear the tile selection, then close |
 
 The same letters work inside the preview. A folder handed to `omaroll` opens as
 a recursive folder view for that session.

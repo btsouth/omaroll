@@ -23,15 +23,6 @@ Shipped work is in the [changelog](../CHANGELOG.md).
 
 ## Open questions
 
-- **PDF links.** On-page text selection is delivered, since `pdftotext -bbox`
-  already reports a box per word. Links are what remains, and the two options
-  are now measured rather than assumed. QtPdf provides link, bookmark and
-  search models, but on Arch it ships inside `qt6-webengine` (282 MiB
-  installed on the development desktop) and its QML module is not installed
-  there, so it would be used through its C++ API. Linking `poppler-qt6`
-  instead costs about 270 KiB and gives links, word boxes, an outline and
-  in-process page rendering, but its bindings are GPL. Review the dependency
-  footprint and license compatibility with Omaroll before choosing an integration.
 - **Physical desktop gates.** Installed field acceptance and Wayland/GPU
   presentation numbers and regression budgets need the real Omarchy session.
   Headless runs cannot close them.
@@ -49,7 +40,8 @@ Considered for 1.8.0 and left out; revisit only with a fresh decision:
 - **Subtitle styling and a separate track picker.** Tracks are already named
   and the default rendering is readable.
 - **Offline Places from EXIF GPS.** Needs a bundled geodata table.
-- **PDF selectable-text panel.** Copy page text already covers it.
+- **A PDF reader in Omaroll.** PDFs are read in the document viewer (Papers on
+  Omarchy); Omaroll lists, previews and searches them.
 - **A duplicate/similar review flow.** Provided by the filters, Keep selected
   and compare.
 - **Target-monitor fullscreen.** Hyprland owns window placement.

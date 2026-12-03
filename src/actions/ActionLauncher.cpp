@@ -8,6 +8,7 @@
 #include "app/VideoPlayback.h"
 #include "edit/ClipboardText.h"
 #include "library/EmbeddedMetadata.h"
+#include "pdf/PdfApp.h"
 #include "sources/CameraRaw.h"
 #include "sources/CaptureScanner.h"
 #include "sources/FileVersion.h"
@@ -169,6 +170,60 @@ bool ActionLauncher::openWith(const QString& path) {
   });
   m_pendingOpenWith.insert(path);
   return request->start(path);
+}
+
+bool ActionLauncher::openDocuments(const QStringList& paths) {
+  QStringList present;
+  for (const QString& path : paths) {
+    if (QFileInfo(path).isFile()) present.append(path);
+  }
+  if (present.isEmpty()) {
+    emit failed(u"That file is no longer there"_s);
+    return false;
+  }
+  // Found and started on the worker, so an open already accepted still
+  // happens if the window closes meanwhile; only the outcome comes back.
+  struct Opened {
+    std::optional<PdfApp::Handler> handler;
+    bool started = false;
+  };
+  auto* watcher = new QFutureWatcher<Opened>(this);
+  connect(watcher, &QFutureWatcher<Opened>::finished, this, [this, watcher, present] {
+    const Opened opened = watcher->result();
+    watcher->deleteLater();
+    setDocumentApp(opened.handler ? opened.handler->name : QString());
+    if (!opened.handler) {
+      emit failed(u"No app for PDFs is installed. Install Papers to read them"_s);
+      emit documentsNotOpened(present);
+    } else if (!opened.started) {
+      emit failed(u"Could not start %1"_s.arg(opened.handler->name));
+      emit documentsNotOpened(present);
+    }
+  });
+  watcher->setFuture(QtConcurrent::run([present, environment = externalProcessEnvironment()] {
+    Opened opened;
+    opened.handler = PdfApp::find();
+    opened.started = opened.handler && PdfApp::launch(*opened.handler, present, environment);
+    return opened;
+  }));
+  return true;
+}
+
+void ActionLauncher::refreshDocumentApp() {
+  auto* watcher = new QFutureWatcher<std::optional<PdfApp::Handler>>(this);
+  connect(watcher, &QFutureWatcher<std::optional<PdfApp::Handler>>::finished, this, [this, watcher] {
+    const auto handler = watcher->result();
+    watcher->deleteLater();
+    setDocumentApp(handler ? handler->name : QString());
+  });
+  watcher->setFuture(QtConcurrent::run([] { return PdfApp::find(); }));
+}
+
+void ActionLauncher::setDocumentApp(const QString& name) {
+  if (name == m_documentApp && m_documentAppKnown) return;
+  m_documentApp = name;
+  m_documentAppKnown = true;
+  emit documentAppChanged();
 }
 
 void ActionLauncher::openFiles(const QStringList& paths) {

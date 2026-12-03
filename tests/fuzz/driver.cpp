@@ -15,7 +15,7 @@
 #include "sources/ImageBudget.h"
 #include "sources/PinnedImageReader.h"
 #include "subtitles/SubtitleIndex.h"
-#include "pdf/PdfSupport.h"
+#include "pdf/PdfApp.h"
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QDir>
@@ -145,7 +145,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 #elif FUZZ_KIND == 3
   fuzzMatroska(bytes);
 #elif FUZZ_KIND == 4
-  (void)PdfSupport::parsePageWords(bytes);
+  // Desktop entries and MIME caches, as PdfApp reads them to find the app
+  // PDFs open in.
+  const QString text = QString::fromUtf8(bytes);
+  (void)PdfApp::readEntry(text);
+  const QStringList handlers = PdfApp::handlersIn(text, QStringLiteral("MIME Cache"));
+  (void)PdfApp::candidates(handlers.value(0), handlers.value(1), handlers);
 #elif FUZZ_KIND == 5
   // Read as Omaroll reads a file: the decoder its name maps to, then the
   // listed one for its contents if that refuses. The first byte picks the

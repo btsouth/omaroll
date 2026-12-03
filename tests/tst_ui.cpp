@@ -32,6 +32,7 @@
 #include "matte/MatteProvider.h"
 #include "edit/EditProvider.h"
 #include "edit/ImageEditor.h"
+#include "pdf/PdfApp.h"
 #include "pdf/PdfInspector.h"
 #include "pdf/PdfProvider.h"
 #include "pdf/PdfSupport.h"
@@ -902,6 +903,14 @@ private slots:
     xdgMime.close();
     QVERIFY(xdgMime.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
                                    QFileDevice::ExeOwner));
+    // A PDF handed to the document viewer goes through gio: never a real one.
+    QFile gio(toolBin + QStringLiteral("/gio"));
+    QVERIFY(gio.open(QIODevice::WriteOnly));
+    gio.write("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$OMAROLL_UI_GIO_LOG\"\nexit 0\n");
+    gio.close();
+    QVERIFY(gio.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                               QFileDevice::ExeOwner));
+    QVERIFY(qputenv("OMAROLL_UI_GIO_LOG", m_scratch.filePath(QStringLiteral("gio.log")).toUtf8()));
     QVERIFY(qputenv("OMAROLL_UI_CLIPBOARD_LOG",
                     m_scratch.filePath(QStringLiteral("clipboard.log")).toUtf8()));
     QVERIFY(qputenv("PATH", toolBin.toUtf8() + ':' + qgetenv("PATH")));
@@ -938,6 +947,11 @@ private slots:
     m_mediaMetadata = new MediaMetadataIndex(nullptr, this);
     m_actions = new ActionLauncher(this);
     m_registry = new ActionRegistry(m_actions, this);
+    // No document viewer unless a test names one, whatever this machine has,
+    // and known from the start so Enter on a PDF previews it here.
+    PdfApp::setFindForTesting([](bool) { return std::optional<PdfApp::Handler>(); });
+    m_actions->refreshDocumentApp();
+    QTRY_VERIFY(m_actions->documentAppKnown());
     m_tailscale = new TailscalePeers(this);
     m_matte = new MatteComposer(this);
     m_imageEditor = new ImageEditor(this);
@@ -8137,36 +8151,30 @@ private slots:
     QVERIFY(detail->property("selectionLabel").toString().isEmpty());
   }
 
-  void pdfPreviewPagesInPlaceAndOffersDocumentActions() {
+  // A PDF previews as its pages, to scroll or drag through, and is read in
+  // the document viewer. No control sits on a page, at any window size, and
+  // the last page scrolls all the way into view.
+  void pdfPreviewScrollsPagesAndLeavesThemUncovered() {
     const QSize previousSize = widenForDocumentChrome();
-    const auto restoreSize = qScopeGuard([&] { m_window->resize(previousSize); });
-    {
-      QPdfWriter writer(m_pdfPath);
-      writer.setResolution(96);
-      QPainter painter(&writer);
-      QVERIFY(painter.isActive());
-      painter.drawText(QPoint(100, 140), QStringLiteral("Omaroll guide"));
-      QVERIFY(writer.newPage());
-      painter.drawText(QPoint(100, 140), QStringLiteral("Second page"));
-      painter.end();
-    }
+    QVERIFY(QFile::copy(QFINDTESTDATA("fixtures/pdf/letter-pages.pdf"), m_pdfPath));
+    const auto restoreState = qScopeGuard([&] {
+      m_window->resize(previousSize);
+      invoke("dismissTopLayer");
+      m_library->setFolderFilter(QString());
+      QFile::remove(m_pdfPath);
+      rescan();
+    });
     rescan();
     QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(m_pdfPath) >= 0, 5000);
-    const int row = m_library->rowOf(m_pdfPath);
-    QVERIFY(row >= 0);
     QVERIFY(QMetaObject::invokeMethod(m_window, "openPath", Q_ARG(QVariant, m_pdfPath)));
-    const auto restoreFilter = qScopeGuard([&] { m_library->setFolderFilter(QString()); });
     QQuickItem* detail = item("detail");
     QTRY_VERIFY(detail->isVisible());
     QCOMPARE(detail->property("path").toString(), m_pdfPath);
     QVERIFY(detail->property("isDocument").toBool());
-    QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->path(), m_pdfPath, 3000);
-    QTRY_VERIFY_WITH_TIMEOUT(!m_pdfInfo->loading(), 5000);
-    QCOMPARE(m_pdfInfo->pageCount(), 2);
+    QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->pageCount(), 2, 8000);
     QTRY_VERIFY_WITH_TIMEOUT(detail->property("stillReady").toBool(), 10000);
-    // The action menu is hidden until asked for; open it to prove the document
-    // action is offered (present even when its program is missing), then put
-    // the menu away again.
+
+    // The action menu offers the document viewer, then is put away again.
     detail->setProperty("actionNavigationActive", true);
     QTRY_VERIFY(find(detail, [](QQuickItem* candidate) {
       return candidate->objectName() == QStringLiteral("viewerAction_open-document") &&
@@ -8174,379 +8182,105 @@ private slots:
     }) != nullptr);
     QMetaObject::invokeMethod(detail, "focusPreview");
     QTRY_VERIFY(!detail->property("actionNavigationActive").toBool());
-    QCOMPARE(detail->property("pdfPage").toInt(), 1);
+
+    // A page bar instead of the picture toolbar, and none of the old reader.
+    QQuickItem* bar = item("pdfControls");
+    QVERIFY(bar->isVisible());
+    QVERIFY(!item("previewToolbar")->isVisible());
+    QQuickItem* open = item("pdfOpenInViewer");
+    QVERIFY(open->isVisible());
+    // With no viewer the button says what it opens in general terms, and
+    // Enter and Space keep the PDF here.
+    QCOMPARE(open->property("label").toString(), QStringLiteral("Open in document viewer"));
+    QVERIFY(!m_registry->available(QStringLiteral("open-document")));
+    // With one, the button names it and hands the PDF to it through gio
+    // (the suite's stub, which only notes what it was asked).
+    const QString gioLog = m_scratch.filePath(QStringLiteral("gio.log"));
+    QFile::remove(gioLog);
+    const QString viewer = m_scratch.filePath(QStringLiteral("viewer.desktop"));
+    PdfApp::setFindForTesting([viewer](bool) {
+      return std::optional<PdfApp::Handler>(
+          PdfApp::Handler{QStringLiteral("viewer.desktop"), viewer, QStringLiteral("Test Viewer")});
+    });
+    const auto noViewer = qScopeGuard([&] {
+      PdfApp::setFindForTesting([](bool) { return std::optional<PdfApp::Handler>(); });
+      m_actions->refreshDocumentApp();
+      QTRY_VERIFY(m_actions->documentApp().isEmpty());
+    });
+    m_actions->refreshDocumentApp();
+    QTRY_COMPARE(open->property("label").toString(), QStringLiteral("Open in Test Viewer"));
+    QVERIFY(m_registry->available(QStringLiteral("open-document")));
+    click(open);
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(gioLog), 5000);
+    QFile log(gioLog);
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    QCOMPARE(log.readAll().split('\n').mid(0, 3),
+             (QList<QByteArray>{"launch", viewer.toUtf8(), m_pdfPath.toUtf8()}));
+    // The preview stays open behind the viewer.
+    QVERIFY(detail->isVisible());
+    QTRY_COMPARE(item("pdfPageLabel")->property("text").toString(), QStringLiteral("Page 1 of 2"));
+    for (const QString gone : {"pdfSearchInput", "pdfControlsPanel", "pdfSelectText", "pdfFitPage"}) {
+      QVERIFY2(!find(m_window->contentItem(), [&gone](QQuickItem* candidate) {
+        return candidate->objectName() == gone;
+      }), qPrintable(gone));
+    }
+
+    QQuickItem* list = item("pdfPageList");
+    QQuickItem* scroll = item("pdfScroll");
+    QCOMPARE(list->property("count").toInt(), 2);
+    const auto uncovered = [&] {
+      const QRectF pages = scroll->mapRectToScene(scroll->boundingRect());
+      for (const char* name : {"pdfControls", "previewPrevious", "previewNext"}) {
+        QQuickItem* control = item(name);
+        if (!control->isVisible()) continue;
+        const QRectF box = control->mapRectToScene(control->boundingRect());
+        QVERIFY2(!pages.intersects(box), qPrintable(QStringLiteral("%1 covers the page").arg(name)));
+      }
+    };
+    uncovered();
+
+    // Dragging scrolls the pages; no button is needed to reach the next one.
+    QCOMPARE(list->property("contentY").toReal(), 0.0);
+    const QPoint from = centre(list) + QPoint(0, int(list->height() / 4));
+    const QPoint to = from - QPoint(0, int(list->height() / 2));
+    QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, from);
+    for (int step = 1; step <= 8; ++step) {
+      QTest::mouseMove(m_window, from + (to - from) * step / 8, 16);
+    }
+    QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, to, 16);
+    QTRY_VERIFY(list->property("contentY").toReal() > 0);
+
+    // PageDown moves to the next page, and the end of the last page comes all
+    // the way into view rather than stopping under the controls.
     QTest::keyClick(m_window, Qt::Key_PageDown);
     QTRY_COMPARE(detail->property("pdfPage").toInt(), 2);
-
-    // Search needs pdftotext and a fixture with an extractable text layer. A
-    // headless build image can rasterise the QPdfWriter output without one, so
-    // probe the file first rather than assert on text that is not there.
-    const QString pdftotext = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
-    QString extractedText;
-    if (!pdftotext.isEmpty()) {
-      QProcess probe;
-      probe.start(pdftotext, {QStringLiteral("-layout"), m_pdfPath, QStringLiteral("-")});
-      if (probe.waitForFinished(10000)) {
-        extractedText = QString::fromUtf8(probe.readAllStandardOutput());
-      }
-    }
-    if (!extractedText.trimmed().isEmpty()) {
-      QQuickItem* search = item("pdfSearchInput");
-      QVERIFY(search);
-      search->setProperty("text", QStringLiteral("e"));
-      QVERIFY(QMetaObject::invokeMethod(detail, "findInPdf"));
-      QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->matchCount(), 2, 8000);
-      QTRY_COMPARE(detail->property("pdfPage").toInt(), 1);
-      QVERIFY(QMetaObject::invokeMethod(detail, "stepPdfMatch", Q_ARG(QVariant, 1)));
-      QTRY_COMPARE(detail->property("pdfPage").toInt(), 2);
-      QVERIFY(QMetaObject::invokeMethod(detail, "stepPdfMatch", Q_ARG(QVariant, 1)));
-      QTRY_COMPARE(detail->property("pdfPage").toInt(), 1);
-      // The match is marked on the page in view, not only counted.
-      QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->matchPage(), 1, 8000);
-      QVERIFY(!m_pdfInfo->matchRects().isEmpty());
-      QTRY_VERIFY(find(detail, [](QQuickItem* candidate) {
-        return candidate->objectName() == QStringLiteral("pdfMatchMark") && candidate->isVisible()
-               && candidate->width() > 0;
-      }) != nullptr);
-      QVERIFY(QMetaObject::invokeMethod(detail, "stepPdfMatch", Q_ARG(QVariant, 1)));
-      QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->matchPage(), 2, 8000);
-      // A new search drops the marks of the old one.
-      search->setProperty("text", QStringLiteral("zzzz-not-in-it"));
-      QVERIFY(QMetaObject::invokeMethod(detail, "findInPdf"));
-      QTRY_VERIFY(m_pdfInfo->matchRects().isEmpty());
-      QCOMPARE(m_pdfInfo->matchPage(), 0);
-    }
-
-    // The find and page rows sit on one themed, nearly opaque panel rather
-    // than straight on the white page.
-    QQuickItem* panel = item("pdfControlsPanel");
-    QVERIFY(panel->isVisible());
-    QCOMPARE(panel->property("color").value<QColor>().alphaF(), 1.0);
-    const QRectF panelBox = panel->mapRectToScene(panel->boundingRect());
-    for (const char* rowName : {"pdfSearchRow", "pdfPageRow"}) {
-      QQuickItem* row = item(rowName);
-      if (!row->isVisible()) continue;
-      const QRectF rowBox = row->mapRectToScene(row->boundingRect());
-      QVERIFY2(panelBox.contains(rowBox), rowName);
-    }
-
-    // Copy page text reports an outcome; whether the text extracts depends on
-    // the environment, so only the outcome is asserted.
-    if (!pdftotext.isEmpty()) {
-      QSignalSpy copied(m_pdfInfo, &PdfInspector::textCopied);
-      QSignalSpy copyFailed(m_pdfInfo, &PdfInspector::textCopyFailed);
-      click(item("pdfCopyPageText"));
-      QTRY_VERIFY_WITH_TIMEOUT(copied.size() + copyFailed.size() >= 1, 8000);
-    }
-
-    // Jump straight to a page by number.
-    QQuickItem* pageInput = item("pdfPageInput");
-    QVERIFY(pageInput);
-    pageInput->setProperty("text", QStringLiteral("2"));
-    QVERIFY(QMetaObject::invokeMethod(pageInput, "accepted"));
-    QTRY_COMPARE(detail->property("pdfPage").toInt(), 2);
-
-    // Continuous fit-width is the default; fit-page swaps the surfaces.
-    QVERIFY(detail->property("pdfFitWidth").toBool());
-    QQuickItem* list = item("pdfPageList");
-    QCOMPARE(list->property("count").toInt(), 2);
-    QVERIFY(item("pdfScroll")->isVisible());
-    click(item("pdfFitPage"));
-    QVERIFY(!detail->property("pdfFitWidth").toBool());
-    QVERIFY(!item("pdfScroll")->isVisible());
-    click(item("pdfFitWidth"));
-    QVERIFY(detail->property("pdfFitWidth").toBool());
-    QVERIFY(item("pdfScroll")->isVisible());
-
-    invoke("dismissTopLayer");
-    QVERIFY(QFile::remove(m_pdfPath));
-    rescan();
-    QTRY_COMPARE_WITH_TIMEOUT(m_library->rowOf(m_pdfPath), -1, 5000);
-  }
-
-  void pdfTextSelectionPicksTheWordsDraggedOver() {
-    const QSize previousSize = widenForDocumentChrome();
-    const auto restoreSize = qScopeGuard([&] { m_window->resize(previousSize); });
-    // Letter, not A4: its aspect differs from the placeholder the list draws
-    // while a page renders, so the page-cell geometry below is measured rather
-    // than assumed. The file is checked in, because a build image without fonts
-    // cannot write a text layer for a drag to find.
-    const QString source = QFINDTESTDATA("fixtures/pdf/letter-pages.pdf");
-    QVERIFY(!source.isEmpty());
-    QVERIFY(QFile::copy(source, m_pdfPath));
-    if (!PdfSupport::textAvailable()) {
-      QSKIP("pdftotext is not installed");
-    }
-
-    // The clipboard the app is handed is a stub script, so the log starts empty
-    // and proves what a copy actually put there.
-    QFile::remove(m_scratch.filePath(QStringLiteral("clipboard.log")));
-    rescan();
-    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(m_pdfPath) >= 0, 5000);
-    QVERIFY(QMetaObject::invokeMethod(m_window, "openPath", Q_ARG(QVariant, m_pdfPath)));
-    const auto restoreFilter = qScopeGuard([&] { m_library->setFolderFilter(QString()); });
-    QQuickItem* detail = item("detail");
-    QTRY_VERIFY(detail->isVisible());
-    QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->path(), m_pdfPath, 3000);
-    QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->pageCount(), 2, 8000);
-    QTRY_VERIFY_WITH_TIMEOUT(detail->property("stillReady").toBool(), 10000);
-    QCOMPARE(detail->property("pdfSelectMode").toBool(), false);
-
-    QQuickItem* list = item("pdfPageList");
-    QQuickItem* firstPage = item("pdfPageImage");
-    QVERIFY(firstPage);
-    QVERIFY(list->property("interactive").toBool());
-    QQuickItem* layer = [&] {
-      for (QQuickItem* page : list->childItems()) {
-        if (QQuickItem* found = find(page, [](QQuickItem* candidate) {
-              return candidate->objectName() == QStringLiteral("pdfSelectionScroll");
-            })) {
-          return found;
-        }
-      }
-      return static_cast<QQuickItem*>(nullptr);
-    }();
-    QVERIFY(layer);
-    QVERIFY(!layer->property("selecting").toBool());
-    QCOMPARE(layer->property("page").toInt(), 1);
-
-    QTRY_COMPARE_WITH_TIMEOUT(firstPage->property("status").toInt(), 1, 10000);
-    QTRY_VERIFY(firstPage->property("implicitWidth").toDouble() > 0 &&
-                firstPage->height() > firstPage->width() * 1.2);
-    // The page cell follows the loaded page, not the requested size: a
-    // regression here collapses the continuous view to a sliver per page.
-    QVERIFY2(firstPage->height() > firstPage->width() * 1.2,
-             qPrintable(QStringLiteral("page cell %1x%2")
-                            .arg(firstPage->width())
-                            .arg(firstPage->height())));
-    QVERIFY(firstPage->property("implicitWidth").toDouble() > 0);
-    QCOMPARE(firstPage->height(),
-             firstPage->width() * firstPage->property("implicitHeight").toDouble()
-                 / firstPage->property("implicitWidth").toDouble());
-    QVERIFY(list->property("contentHeight").toDouble() > list->height() * 1.5);
-
-    // The text controls live in the search row, which has room beside the find
-    // box, rather than in the page row. Both rows keep their width when a
-    // selection appears, so no control moves under the pointer mid-click. The
-    // rows themselves are not measured against the stage: their width follows
-    // the installed fonts, which a test image need not share.
-    QQuickItem* searchRow = item("pdfSearchRow");
-    QVERIFY(find(searchRow, [](QQuickItem* candidate) {
-      return candidate->objectName() == QStringLiteral("pdfSelectText");
-    }));
-    QVERIFY(find(searchRow, [](QQuickItem* candidate) {
-      return candidate->objectName() == QStringLiteral("pdfCopySelection");
-    }));
-    const qreal pageRowWidth = item("pdfPageRow")->property("implicitWidth").toReal();
-    const qreal searchRowWidth = searchRow->property("implicitWidth").toReal();
-    // The copy control is in place before there is anything to copy, dimmed
-    // rather than hidden.
-    QQuickItem* copySelection = item("pdfCopySelection");
-    QVERIFY(copySelection->isVisible());
-    QVERIFY(!copySelection->property("enabled").toBool());
-
-    // The words sit high on the page, so a drag down the page crosses them.
-    const auto dragRect = [](QQuickItem* target) {
-      return std::pair<QPointF, QPointF>(
-          QPointF(target->width() * 0.04, target->height() * 0.08),
-          QPointF(target->width() * 0.62, target->height() * 0.18));
-    };
-
-    // With the mode off the drag belongs to the list, and nothing is selected.
-    const auto [offFrom, offTo] = dragRect(firstPage);
-    dragBetween(firstPage, offFrom, offTo);
-    QVERIFY(!m_pdfInfo->hasSelection());
-    settle(list);
-
-    clickSettled(item("pdfSelectText"));
-    QCOMPARE(detail->property("pdfSelectMode").toBool(), true);
-    QCOMPARE(layer->property("selecting").toBool(), true);
-
-    // A press that never moves is a click, not a selection.
-    click(firstPage, Qt::LeftButton,
-          QPoint(static_cast<int>(firstPage->width() * 0.05),
-                 static_cast<int>(firstPage->height() * 0.10)));
-    QVERIFY(!m_pdfInfo->hasSelection());
-
-    // One that does move picks the words under it, and the page does not
-    // flick away from under the drag: selecting is not scrolling.
-    settle(list);
-    const qreal beforeDrag = list->property("contentY").toReal();
-    const auto [from, to] = dragRect(firstPage);
-    dragBetween(firstPage, from, to);
-    QTRY_VERIFY_WITH_TIMEOUT(m_pdfInfo->hasSelection(), 8000);
-    QVERIFY(!list->property("moving").toBool());
-    QCOMPARE(list->property("contentY").toReal(), beforeDrag);
-    QCOMPARE(m_pdfInfo->selectionPage(), 1);
-    QVERIFY2(m_pdfInfo->selectionText().contains(QStringLiteral("Omaroll")),
-             qPrintable(m_pdfInfo->selectionText()));
-    QVERIFY(!m_pdfInfo->selectionRects().isEmpty());
-
-    // The copy control wakes up with the selection, without the row moving.
-    QTRY_VERIFY_WITH_TIMEOUT(copySelection->property("enabled").toBool(), 3000);
-    QCOMPARE(item("pdfPageRow")->property("implicitWidth").toReal(), pageRowWidth);
-    QCOMPARE(searchRow->property("implicitWidth").toReal(), searchRowWidth);
-    QSignalSpy copied(m_pdfInfo, &PdfInspector::selectionCopied);
-    QSignalSpy failed(m_pdfInfo, &PdfInspector::selectionFailed);
-    clickSettled(copySelection);
-    QTRY_VERIFY_WITH_TIMEOUT(!copied.isEmpty(), 8000);
-    QCOMPARE(failed.size(), 0);
-
-    // The clipboard the app was handed received the words themselves.
-    QFile clipboard(m_scratch.filePath(QStringLiteral("clipboard.log")));
-    QVERIFY(clipboard.open(QIODevice::ReadOnly));
-    const QByteArray copiedText = clipboard.readAll();
-    QVERIFY2(copiedText.contains("Omaroll"), copiedText.constData());
-
-    // The wheel still moves through the document while the mode is on, so the
-    // rest of a page and the pages below it stay reachable.
-    const qreal beforeWheel = list->property("contentY").toReal();
-    wheelOver(list, 3);
-    QTRY_VERIFY_WITH_TIMEOUT(list->property("contentY").toReal() > beforeWheel, 3000);
-    // And the selection survives a scroll.
-    QVERIFY(m_pdfInfo->hasSelection());
-
-    // Escape leaves selection mode and closes nothing.
-    QTest::keyClick(m_window, Qt::Key_Escape);
-    QTRY_COMPARE(detail->property("pdfSelectMode").toBool(), false);
-    QVERIFY(detail->isVisible());
-    QVERIFY(!m_pdfInfo->hasSelection());
-
-    // The fitted page carries a layer of its own, over the same words.
-    clickSettled(item("pdfFitPage"));
-    QVERIFY(!detail->property("pdfFitWidth").toBool());
-    clickSettled(item("pdfSelectText"));
-    QCOMPARE(detail->property("pdfSelectMode").toBool(), true);
-    QQuickItem* stillLayer = item("pdfSelectionStill");
-    QVERIFY(stillLayer);
-    QCOMPARE(stillLayer->property("selecting").toBool(), true);
-    QCOMPARE(stillLayer->property("page").toInt(), detail->property("pdfPage").toInt());
-    QQuickItem* stillPage = stillLayer->parentItem();
-    QVERIFY(stillPage);
-    const auto [stillFrom, stillTo] = dragRect(stillPage);
-    dragBetween(stillPage, stillFrom, stillTo);
-    QTRY_VERIFY_WITH_TIMEOUT(m_pdfInfo->hasSelection(), 8000);
-    QCOMPARE(m_pdfInfo->selectionPage(), detail->property("pdfPage").toInt());
-
-    // Turning the mode off leaves the mode and the page behind as they were.
-    clickSettled(item("pdfSelectText"));
-    QCOMPARE(detail->property("pdfSelectMode").toBool(), false);
-    QVERIFY(!m_pdfInfo->hasSelection());
-    clickSettled(item("pdfFitWidth"));
-
-    invoke("dismissTopLayer");
-    QTRY_VERIFY_WITH_TIMEOUT(!m_pdfInfo->hasSelection(), 3000);
-    QVERIFY(QFile::remove(m_pdfPath));
-    rescan();
-    QTRY_COMPARE_WITH_TIMEOUT(m_library->rowOf(m_pdfPath), -1, 5000);
-  }
-
-  void narrowWindowKeepsTheDocumentControlsThatFit() {
-    // The document rows carry words, so they give way as the window narrows.
-    // What a reader still needs stays: the page, its navigation and the way into
-    // text selection. The pills that need more room or repeat the action list
-    // step aside. The assertions follow the rows' own flags rather than absolute
-    // widths, because the label metrics differ between this desktop and CI.
-    const QString source = QFINDTESTDATA("fixtures/pdf/letter-pages.pdf");
-    QVERIFY(!source.isEmpty());
-    // The window belongs to the suite, and rows shrink their labels when it is
-    // narrow, so put back exactly the size this test found.
-    const QSize previousSize = m_window->size();
-    const QString path =
-        QFileInfo(m_pdfPath).absolutePath() + QStringLiteral("/narrow-pages.pdf");
-    QVERIFY(QFile::copy(source, path));
-    // The tiles and the viewer keep asking for this file's thumbnail after it is
-    // removed, which is a disposable fixture rather than a QML warning.
-    m_disposablePaths.append(path);
-    rescan();
-    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(path) >= 0, 5000);
-    QVERIFY(QMetaObject::invokeMethod(m_window, "openPath", Q_ARG(QVariant, path)));
-    // Leave nothing behind on any exit path: opening one file narrows the library
-    // to its folder, which would hide the videos from later tests, and a leftover
-    // file would too. The window belongs to the suite and rows shrink their
-    // labels when it is narrow, so put back exactly the size this test found.
-    const auto restoreState = qScopeGuard([&] {
-      m_window->resize(previousSize);
-      invoke("dismissTopLayer");
-      m_library->setFolderFilter(QString());
-      QFile::remove(path);
-      rescan();
+    QTRY_COMPARE(item("pdfPageLabel")->property("text").toString(), QStringLiteral("Page 2 of 2"));
+    QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
+    QTRY_VERIFY(list->property("atYEnd").toBool());
+    // The lowest page edge is the last page's: the list may keep the first.
+    QQuickItem* lastPage = nullptr;
+    find(list, [&lastPage](QQuickItem* candidate) {
+      if (candidate->objectName() == QStringLiteral("pdfPageEdge") && candidate->isVisible()
+          && (!lastPage || candidate->mapToScene(QPointF()).y() > lastPage->mapToScene(QPointF()).y()))
+        lastPage = candidate;
+      return false;
     });
-    QQuickItem* detail = item("detail");
-    QTRY_VERIFY(detail->isVisible());
-    QTRY_COMPARE_WITH_TIMEOUT(m_pdfInfo->path(), path, 3000);
-    QTRY_VERIFY_WITH_TIMEOUT(!m_pdfInfo->loading(), 5000);
-    // The document rows give way against the stage; with the inspector open
-    // the stage is as narrow here as it was when the rows were first built.
-    detail->setProperty("showInfo", true);
-    QTRY_VERIFY(item("viewerInspector")->isVisible());
+    QVERIFY(lastPage);
+    const QRectF pages = scroll->mapRectToScene(scroll->boundingRect());
+    const QRectF last = lastPage->mapRectToScene(lastPage->boundingRect());
+    QVERIFY2(last.bottom() <= pages.bottom() + 0.5,
+             qPrintable(QStringLiteral("%1 > %2").arg(last.bottom()).arg(pages.bottom())));
+    uncovered();
 
-    // A page in the fit-width list carries an edge of its own: white paper on a
-    // light theme has nothing else to separate it from the stage behind it.
-    QQuickItem* edge = item("pdfPageEdge");
-    QVERIFY(edge);
-    QVERIFY(edge->isVisible());
-
-    QQuickItem* copyPageText = item("pdfCopyPageText");
-    QQuickItem* pageInput = item("pdfPageInput");
-    QQuickItem* selectText = item("pdfSelectText");
-    QQuickItem* copySelection = item("pdfCopySelection");
-    QVERIFY(copyPageText && pageInput && selectText && copySelection);
-
-    // The smallest window the app allows. Each row gives way on its own width:
-    // the search row narrows and drops the pill Ctrl+C stands in for, the page
-    // row shortens its labels and drops what needs the most room.
+    // The smallest window the app allows keeps the bar off the pages too.
     m_window->resize(560, 420);
     waitForLayout(QSize(560, 420));
-    qInfo() << "document chrome at" << m_window->size()
-            << "search row" << item("pdfSearchRow")->property("implicitWidth").toReal()
-            << "page row" << item("pdfPageRow")->property("implicitWidth").toReal()
-            << "search compact" << detail->property("compactPdfSearch").toBool()
-            << "page compact" << detail->property("compactPdfPage").toBool()
-            << "page narrow" << detail->property("narrowPdfPage").toBool();
-    QTRY_VERIFY_WITH_TIMEOUT(detail->property("compactPdfSearch").toBool(), 3000);
-    QTRY_VERIFY(detail->property("compactPdfPage").toBool());
-    QTRY_VERIFY(!copyPageText->isVisible());
-    QTRY_VERIFY(!pageInput->isVisible());
-    QVERIFY(!copySelection->isVisible());
-    QVERIFY(item("pdfPageRow")->isVisible());
-    QVERIFY(selectText->isVisible());
-    // The narrow find field's hint fits inside it with room at both ends.
-    {
-      QQuickItem* hint = item("pdfSearchHint");
-      QTRY_VERIFY(hint->isVisible());
-      QTRY_COMPARE(hint->property("text").toString(), QStringLiteral("Find text"));
-      QTRY_VERIFY2(hint->implicitWidth() <= hint->width() + 0.5,
-                   qPrintable(QStringLiteral("%1 > %2").arg(hint->implicitWidth()).arg(hint->width())));
-      QVERIFY(hint->x() >= 8 && hint->x() + hint->width() <= hint->parentItem()->width() - 8);
-    }
-
-    // A wide window keeps every control, in any font metric: the labels are the
-    // first thing to shorten, and nothing is dropped until even those do not fit.
-    m_window->resize(1600, 900);
-    QTRY_VERIFY_WITH_TIMEOUT(copyPageText->isVisible(), 3000);
-    QTRY_VERIFY(pageInput->isVisible());
-    QVERIFY(selectText->isVisible());
-    QVERIFY(copySelection->isVisible());
-    // The page box's hint has room either side of it.
-    {
-      QQuickItem* hint = item("pdfPageHint");
-      QTRY_VERIFY(hint->isVisible());
-      QVERIFY(hint->x() >= 8 && hint->x() + hint->width() <= hint->parentItem()->width() - 8);
-    }
-
-    // The fitted page carries the same edge over the page sheet.
-    clickSettled(item("pdfFitPage"));
-    QVERIFY(!detail->property("pdfFitWidth").toBool());
-    QQuickItem* fittedEdge = item("pdfFittedPageEdge");
-    QVERIFY(fittedEdge);
-    QVERIFY(fittedEdge->isVisible());
-
-    invoke("dismissTopLayer");
-    QVERIFY(QFile::remove(path));
-    rescan();
-    QTRY_COMPARE_WITH_TIMEOUT(m_library->rowOf(path), -1, 5000);
+    QTRY_VERIFY(open->isVisible());
+    uncovered();
+    const QRectF stage = bar->parentItem()->mapRectToScene(bar->parentItem()->boundingRect());
+    QVERIFY(stage.contains(bar->mapRectToScene(bar->boundingRect())));
   }
+
 
   void albumFromASelection() {
     QTest::keyClick(m_window, Qt::Key_X);

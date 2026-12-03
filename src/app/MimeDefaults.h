@@ -49,6 +49,18 @@ public:
   static QString summarize(bool unset, const QString &report, bool ok,
                            const QString &group = QStringLiteral("all"));
 
+  // Why --set-default pdf is refused: PDFs are read in a document viewer.
+  static QString pdfRefusal();
+  // Once per user, from 1.21: when PDFs still open with Omaroll (an older
+  // --set-default pdf, or a choice made in another app), puts back the app
+  // that was replaced, or the document viewer PdfApp picks (Papers on
+  // Omarchy) when nothing was recorded. Runs xdg-mime, so it blocks: call it
+  // off the GUI thread. True once done, or when nothing was needed.
+  static bool releasePdf();
+  // Whether one of the user's own lists names an app other than Omaroll as
+  // the default for |type|.
+  static bool userDefaultListed(const QString &type);
+
   // Where --set-default keeps what it replaced, beside the settings. A record
   // left in the old ~/.config/Omaroll is moved here first.
   static QString recordPath();

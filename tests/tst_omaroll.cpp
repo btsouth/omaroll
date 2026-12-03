@@ -45,6 +45,7 @@
 #include "edit/JpegTransform.h"
 #include "matte/HueExtractor.h"
 #include "matte/MatteComposer.h"
+#include "pdf/PdfApp.h"
 #include "pdf/PdfInspector.h"
 #include "pdf/PdfSupport.h"
 #include "search/OcrIndex.h"
@@ -7486,98 +7487,8 @@ private slots:
     QVERIFY(subtitles.files(video).isEmpty());
   }
 
-  void pdfSearchCachesExtractionAndReportsFailures() {
-    if (!PdfSupport::available() || !PdfSupport::textAvailable()) {
-      QSKIP("Poppler is not installed");
-    }
-    QTemporaryDir dir;
-    const QString source = QFINDTESTDATA("fixtures/pdf/text-page.pdf");
-    const QString path = dir.filePath(QStringLiteral("document.pdf"));
-    QVERIFY(QFile::copy(source, path));
-    const QString log = dir.filePath(QStringLiteral("calls"));
-    QFile helper(dir.filePath(QStringLiteral("pdftotext")));
-    const auto install = [&](const QByteArray& body) {
-      if (!helper.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-      helper.write("#!/bin/sh\necho call >> '");
-      helper.write(log.toUtf8());
-      helper.write("'\n");
-      helper.write(body);
-      helper.close();
-      return helper.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
-    };
-    QVERIFY(install("/bin/sleep 0.1\nprintf 'alpha\\fbeta'\n"));
-    const QByteArray oldPath = qgetenv("PATH");
-    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
-    qputenv("PATH", dir.path().toUtf8() + ':' + oldPath);
-    PdfInspector inspector;
-    QSignalSpy failed(&inspector, &PdfInspector::searchFailed);
-    inspector.inspect(path);
-    QTRY_COMPARE(inspector.pageCount(), 1);
-    inspector.find(QStringLiteral("alpha"));
-    inspector.find(QStringLiteral("beta")); // reuse in-flight extraction, answer latest query
-    QTRY_COMPARE(inspector.matches(), QVariantList{QVariant(2)});
-    inspector.find(QStringLiteral("alpha"));
-    QTRY_COMPARE(inspector.matches(), QVariantList{QVariant(1)});
-    inspector.clearSearch();
-    inspector.find(QStringLiteral("beta"));
-    QTRY_COMPARE(inspector.matches(), QVariantList{QVariant(2)});
-    QFile calls(log);
-    QVERIFY(calls.open(QIODevice::ReadOnly));
-    QCOMPARE(calls.readAll().count("call"), 1);
-    calls.close();
-    QCOMPARE(failed.size(), 0);
-
-    // Replacing the document discards the extraction cache and its results.
-    QVERIFY(QFile::rename(path, path + QStringLiteral(".old")));
-    QVERIFY(QFile::copy(source, path));
-    QVERIFY(install("echo encrypted-document >&2\nexit 1\n"));
-    inspector.inspect(path);
-    QVERIFY(inspector.matches().isEmpty());
-    QTRY_COMPARE(inspector.pageCount(), 1);
-    inspector.find(QStringLiteral("alpha"));
-    QTRY_COMPARE(failed.size(), 1);
-    QVERIFY(failed.first().first().toString().contains(QStringLiteral("encrypted-document")));
-    QVERIFY(inspector.matches().isEmpty());
-
-    QVERIFY(install("exec /usr/bin/head -c 20000000 /dev/zero\n"));
-    inspector.find(QStringLiteral("alpha"));
-    QTRY_COMPARE(failed.size(), 2);
-    QVERIFY(failed.last().first().toString().contains(QStringLiteral("too large")));
-  }
-
-  void pdfPageExtractionBudgets_data() {
-    QTest::addColumn<bool>("words");
-    QTest::newRow("page-text") << false;
-    QTest::newRow("word-xml") << true;
-  }
-
-  void pdfPageExtractionBudgets() {
-    if (!PdfSupport::available() || !PdfSupport::textAvailable()) {
-      QSKIP("Poppler is not installed");
-    }
-    QFETCH(bool, words);
-    QTemporaryDir dir;
-    QFile helper(dir.filePath(QStringLiteral("pdftotext")));
-    QVERIFY(helper.open(QIODevice::WriteOnly));
-    helper.write("#!/bin/sh\nexec /usr/bin/head -c 6000000 /dev/zero\n");
-    helper.close();
-    QVERIFY(helper.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
-    const QByteArray oldPath = qgetenv("PATH");
-    const auto restore = qScopeGuard([&] { qputenv("PATH", oldPath); });
-    qputenv("PATH", dir.path().toUtf8() + ':' + oldPath);
-    PdfInspector inspector;
-    inspector.inspect(QFINDTESTDATA("fixtures/pdf/text-page.pdf"));
-    QTRY_COMPARE(inspector.pageCount(), 1);
-    QSignalSpy failed(&inspector, words ? &PdfInspector::selectionFailed : &PdfInspector::textCopyFailed);
-    if (words) inspector.updateSelection(1, 0, 0, 1, 1);
-    else inspector.copyPageText(1);
-    QTRY_COMPARE(failed.size(), 1);
-    QVERIFY(failed.first().first().toString().contains(QStringLiteral("too large")));
-    QVERIFY(!inspector.hasSelection());
-  }
-
-  void pdfReplacementInvalidatesDetailsAndSelection() {
-    if (!PdfSupport::available() || !PdfSupport::textAvailable()) {
+  void pdfReplacementInvalidatesDetails() {
+    if (!PdfSupport::available()) {
       QSKIP("Poppler is not installed");
     }
     QTemporaryDir dir;
@@ -7587,93 +7498,22 @@ private slots:
     PdfInspector inspector;
     inspector.inspect(path);
     QTRY_COMPARE(inspector.pageCount(), 1);
-    inspector.updateSelection(1, 0, 0, 1, 1);
-    QTRY_VERIFY(inspector.hasSelection());
-    const QString oldText = inspector.selectionText();
     const QString next = dir.filePath(QStringLiteral("next.pdf"));
-    // A fontless build image cannot draw a text layer with QPdfWriter.
     QVERIFY(QFile::copy(QFINDTESTDATA("fixtures/pdf/letter-pages.pdf"), next));
     QVERIFY(QFile::rename(path, dir.filePath(QStringLiteral("old.pdf"))));
     QVERIFY(QFile::rename(next, path));
     inspector.inspect(path);
-    QVERIFY(!inspector.hasSelection());
     QTRY_COMPARE(inspector.pageCount(), 2);
-    inspector.updateSelection(2, 0, 0, 1, 1);
-    QTRY_VERIFY(inspector.hasSelection());
-    QVERIFY(inspector.selectionText().contains(QStringLiteral("Second page")));
-    QVERIFY(inspector.selectionText() != oldText);
+    QVERIFY(inspector.error().isEmpty());
 
-    inspector.clearSelection();
-    QList<int> selectedPages;
-    const auto connection = connect(&inspector, &PdfInspector::selectionChanged, &inspector, [&] {
-      if (inspector.hasSelection()) selectedPages.append(inspector.selectionPage());
-    });
-    inspector.updateSelection(2, 0, 0, 1, 1); // cached words, selection still in the worker
-    inspector.updateSelection(1, 0, 0, 1, 1); // a new page supersedes that selection
-    QTRY_VERIFY(inspector.hasSelection() && inspector.selectionPage() == 1);
-    QVERIFY(inspector.selectionText().contains(QStringLiteral("Omaroll selection")));
-    for (const int page : selectedPages) QCOMPARE(page, 1);
-    QObject::disconnect(connection);
-
-    // Replacement while extraction is running must not apply the old words.
     inspector.clear();
-    inspector.inspect(path);
-    QTRY_COMPARE(inspector.pageCount(), 2);
-    inspector.updateSelection(2, 0, 0, 1, 1);
-    QVERIFY(QFile::rename(path, next));
-    QVERIFY(QFile::copy(source, path));
-    inspector.inspect(path);
-    QTRY_COMPARE(inspector.pageCount(), 1);
-    QTest::qWait(200);
-    QVERIFY(!inspector.hasSelection());
-    inspector.updateSelection(1, 0, 0, 1, 1);
-    QTRY_VERIFY(inspector.hasSelection());
-    QCOMPARE(inspector.selectionText(), oldText);
+    QCOMPARE(inspector.pageCount(), 0);
+    QVERIFY(inspector.path().isEmpty());
   }
 
-  // Search marks and a selection on different pages share one word reader.
-  // Neither may leave the other waiting for good. Marks wanted on page 1
-  // while a selection's words load on page 2: the marks' read follows, and
-  // the page 2 selection still arrives.
-  void pdfSelectionOnAnotherPageSurvivesTheSearchMarksRead() {
-    if (!PdfSupport::available() || !PdfSupport::textAvailable()) {
-      QSKIP("Poppler is not installed");
-    }
-    PdfInspector inspector;
-    QSignalSpy failed(&inspector, &PdfInspector::selectionFailed);
-    inspector.inspect(QFINDTESTDATA("fixtures/pdf/letter-pages.pdf"));
-    QTRY_COMPARE(inspector.pageCount(), 2);
-    inspector.find(QStringLiteral("o"));
-    QTRY_COMPARE(inspector.matches(), QVariantList({1, 2}));
-    inspector.updateSelection(2, 0, 0, 1, 1);
-    inspector.showMatches(1);
-    QTRY_VERIFY(inspector.matchPage() == 1 && !inspector.matchRects().isEmpty());
-    QTRY_VERIFY(inspector.hasSelection());
-    QCOMPARE(inspector.selectionPage(), 2);
-    QVERIFY(inspector.selectionText().contains(QStringLiteral("Second page")));
-    QVERIFY(failed.isEmpty());
-  }
-
-  // Marks wanted on page 2 wait for a selection read of page 1; leaving the
-  // selection cancels that read and the marks are read after all.
-  void pdfSearchMarksStillArriveAfterTheSelectionIsDropped() {
-    if (!PdfSupport::available() || !PdfSupport::textAvailable()) {
-      QSKIP("Poppler is not installed");
-    }
-    PdfInspector inspector;
-    inspector.inspect(QFINDTESTDATA("fixtures/pdf/letter-pages.pdf"));
-    QTRY_COMPARE(inspector.pageCount(), 2);
-    inspector.find(QStringLiteral("o"));
-    QTRY_COMPARE(inspector.matches(), QVariantList({1, 2}));
-    inspector.updateSelection(1, 0, 0, 1, 1);
-    inspector.showMatches(2);
-    inspector.clearSelection();
-    QTRY_VERIFY(inspector.matchPage() == 2 && !inspector.matchRects().isEmpty());
-    QVERIFY(!inspector.hasSelection());
-  }
 
   void pdfTallPageHasBoundedRaster() {
-    if (!PdfSupport::available() || !PdfSupport::textAvailable()) {
+    if (!PdfSupport::available()) {
       QSKIP("Poppler is not installed");
     }
     QTemporaryDir dir;
@@ -7696,7 +7536,7 @@ private slots:
   }
 
   void pdfRotatedPageKeepsItsFitWidth() {
-    if (!PdfSupport::available() || !PdfSupport::textAvailable()) {
+    if (!PdfSupport::available()) {
       QSKIP("Poppler is not installed");
     }
     QTemporaryDir dir;
@@ -7756,21 +7596,6 @@ private slots:
     QVERIFY(!ClipboardText::offer(QStringLiteral("text")));
     QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("unchanged"));
     if (failure.startsWith("exit")) {
-      PdfInspector inspector;
-      inspector.inspect(QFINDTESTDATA("fixtures/pdf/text-page.pdf"));
-      QTRY_COMPARE(inspector.pageCount(), 1);
-      QSignalSpy copied(&inspector, &PdfInspector::textCopied);
-      QSignalSpy failed(&inspector, &PdfInspector::textCopyFailed);
-      inspector.copyPageText(1);
-      QTRY_COMPARE(failed.size(), 1);
-      QCOMPARE(copied.size(), 0);
-      QSignalSpy selected(&inspector, &PdfInspector::selectionCopied);
-      QSignalSpy selectionFailed(&inspector, &PdfInspector::selectionFailed);
-      inspector.updateSelection(1, 0, 0, 1, 1);
-      QTRY_VERIFY(inspector.hasSelection());
-      inspector.copySelection();
-      QCOMPARE(selectionFailed.size(), 1);
-      QCOMPARE(selected.size(), 0);
       ImageEditor editor;
       QSignalSpy imageCopied(&editor, &ImageEditor::copied);
       QSignalSpy imageFailed(&editor, &ImageEditor::failed);
@@ -7843,411 +7668,6 @@ private slots:
       return state.readAll().split(' ').value(2) == "Z";
     };
     QTRY_VERIFY(stopped());
-  }
-
-  void pdfSearchMatchesAcrossPagesAndWhitespace() {
-    const QString text = QStringLiteral("Invoice total: 42") + QChar(0x0C)
-                         + QStringLiteral("Notes\nINVOICE\nnothing\nTOTAL") + QChar(0x0C)
-                         + QStringLiteral("Unrelated") + QChar(0x0C);
-    QCOMPARE(PdfSupport::findPages(text, QStringLiteral("invoice total")), QList<int>({1}));
-    // A phrase split across a line break still matches.
-    QCOMPARE(PdfSupport::findPages(text, QStringLiteral("Invoice\n   total")), QList<int>({1}));
-    QCOMPARE(PdfSupport::findPages(text, QStringLiteral("invoice")), QList<int>({1, 2}));
-    QCOMPARE(PdfSupport::findPages(text, QStringLiteral("unrelated")), QList<int>({3}));
-    QVERIFY(PdfSupport::findPages(text, QStringLiteral("absent")).isEmpty());
-    QVERIFY(PdfSupport::findPages(text, QString()).isEmpty());
-  }
-
-  void pdfSearchBoundsMatchingPages() {
-    bool tooMany = false;
-    const QString manyPages = QStringLiteral("match\f").repeated(100001);
-    QVERIFY(PdfSupport::findPages(manyPages, QStringLiteral("match"), &tooMany).isEmpty());
-    QVERIFY(tooMany);
-    QVERIFY(PdfSupport::findPages(manyPages, QStringLiteral("absent"), &tooMany).isEmpty());
-    QVERIFY(tooMany);
-    QCOMPARE(PdfSupport::findPages(QStringLiteral("match"), QStringLiteral("match"), &tooMany),
-             QList<int>({1}));
-    QVERIFY(!tooMany);
-  }
-
-  void pdfPageTextCopyReportsAnOutcome() {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString path = dir.filePath(QStringLiteral("page.pdf"));
-    {
-      QPdfWriter writer(path);
-      writer.setResolution(96);
-      QPainter painter(&writer);
-      QVERIFY(painter.isActive());
-      painter.drawText(QPoint(100, 140), QStringLiteral("Hello Omaroll"));
-      painter.end();
-    }
-
-    PdfInspector inspector;
-    inspector.inspect(path);
-    QTRY_COMPARE_WITH_TIMEOUT(inspector.pageCount(), 1, 8000);
-
-    QSignalSpy copied(&inspector, &PdfInspector::textCopied);
-    QSignalSpy failed(&inspector, &PdfInspector::textCopyFailed);
-    inspector.copyPageText(1);
-    // Whether the environment can extract the text or not, exactly one
-    // outcome has to arrive; never both and never neither.
-    QTRY_VERIFY_WITH_TIMEOUT(copied.size() + failed.size() >= 1, 8000);
-    QCOMPARE(copied.size() + failed.size(), 1);
-
-    // Without a document it refuses immediately.
-    PdfInspector empty;
-    QSignalSpy emptyFailed(&empty, &PdfInspector::textCopyFailed);
-    empty.copyPageText(1);
-    QCOMPARE(emptyFailed.size(), 1);
-  }
-
-  void pdfSelectionPicksTheWordsUnderTheArea() {
-    const PdfSupport::PdfPageText page = twoLinePage();
-    // Normalized areas, as the viewer sends them: the page is 600x800 points,
-    // so the first line spans y 0.125 to 0.1375.
-    QCOMPARE(PdfSupport::wordsTouched(page, QRectF(0.16, 0.12, 0.02, 0.03)), QList<int>({0}));
-    QCOMPARE(PdfSupport::wordsTouched(page, QRectF(0.0, 0.0, 1.0, 1.0)), QList<int>({0, 1, 2, 3}));
-    // A drag that ends before the second line leaves it out.
-    QCOMPARE(PdfSupport::wordsTouched(page, QRectF(0.0, 0.12, 1.0, 0.006)), QList<int>({0, 1}));
-    // Nothing under the pointer, an empty area, and an area that only touches
-    // a word's edge select nothing at all.
-    QVERIFY(PdfSupport::wordsTouched(page, QRectF(0.8, 0.8, 0.1, 0.1)).isEmpty());
-    QVERIFY(PdfSupport::wordsTouched(page, QRectF()).isEmpty());
-    QVERIFY(PdfSupport::wordsTouched(page, QRectF(0.0, 0.125, 0.5, 0.0)).isEmpty());
-    QVERIFY(PdfSupport::wordsTouched(page, QRectF(0.0, 0.125, 0.1666, 0.001)).isEmpty());
-
-    // Reading order comes back as given, and out-of-range indexes are ignored
-    // rather than read past the end.
-    QCOMPARE(PdfSupport::wordsText(page, {0, 1, 2, 3}),
-             QStringLiteral("Invoice total\nPaid today"));
-    QCOMPARE(PdfSupport::wordsText(page, {2, 3}), QStringLiteral("Paid today"));
-    QCOMPARE(PdfSupport::wordsText(page, {1}), QStringLiteral("total"));
-    QCOMPARE(PdfSupport::wordsText(page, {1, 7}), QStringLiteral("total"));
-    QVERIFY(PdfSupport::wordsText(page, {}).isEmpty());
-
-    // One highlight per line, in normalized page coordinates.
-    const QList<QRectF> lines = PdfSupport::wordLines(page, {0, 1, 2, 3});
-    QCOMPARE(lines.size(), 2);
-    QCOMPARE(lines.at(0), QRectF(100.0 / 600, 100.0 / 800, 104.0 / 600, 10.0 / 800));
-    QCOMPARE(lines.at(1), QRectF(100.0 / 600, 120.0 / 800, 84.0 / 600, 10.0 / 800));
-    QVERIFY(PdfSupport::wordLines(page, {}).isEmpty());
-  }
-
-  // Find marks the words a query covers, as findPages matches it: any case,
-  // part of a word, and across words and lines.
-  void pdfFindMarksTheWordsOfEachMatch() {
-    const PdfSupport::PdfPageText page = twoLinePage();
-    QCOMPARE(PdfSupport::wordsMatching(page, QStringLiteral("TOTAL")), QList<QList<int>>({{1}}));
-    QCOMPARE(PdfSupport::wordsMatching(page, QStringLiteral("ai")), QList<QList<int>>({{2}}));
-    QCOMPARE(PdfSupport::wordsMatching(page, QStringLiteral("total  paid")), QList<QList<int>>({{1, 2}}));
-    QCOMPARE(PdfSupport::wordsMatching(page, QStringLiteral("to")), QList<QList<int>>({{1}, {3}}));
-    QVERIFY(PdfSupport::wordsMatching(page, QStringLiteral("missing")).isEmpty());
-    QVERIFY(PdfSupport::wordsMatching(page, QStringLiteral("  ")).isEmpty());
-    QVERIFY(PdfSupport::wordsMatching({}, QStringLiteral("paid")).isEmpty());
-    // A match across two lines is marked on both.
-    QCOMPARE(PdfSupport::wordLines(page, {1, 2}).size(), 2);
-    // A match spanning several words marks each of them, from a partial
-    // first word to a partial last one.
-    QCOMPARE(PdfSupport::wordsMatching(page, QStringLiteral("ice total paid to")),
-             QList<QList<int>>({{0, 1, 2, 3}}));
-    QCOMPARE(PdfSupport::wordsMatching(page, QStringLiteral("l pa")), QList<QList<int>>({{1, 2}}));
-  }
-
-  // Many matches on a big page: each match's words are found directly, and
-  // the result is the same as checking every word against every match.
-  void pdfFindMarksManyMatchesOnALargePage() {
-    const auto makePage = [](int count) {
-      PdfSupport::PdfPageText page;
-      page.pageSize = QSizeF(600, 800);
-      const QStringList texts = {QStringLiteral("a"), QStringLiteral("banana"), QStringLiteral("cab"),
-                                 QStringLiteral(""), QStringLiteral("Aa"), QStringLiteral("x")};
-      for (int index = 0; index < count; ++index) {
-        PdfSupport::PdfWord word;
-        word.box = QRectF(10 + (index % 50) * 11, 10 + (index / 50) % 70 * 11, 10, 10);
-        word.text = texts.at(index % texts.size());
-        page.words.append(word);
-      }
-      return page;
-    };
-    const PdfSupport::PdfPageText large = makePage(40'000);
-    const PdfSupport::PdfPageText page = makePage(1'200);
-    // Every word against every match, as the search did before.
-    const auto reference = [&page](const QString& query) {
-      QList<QList<int>> found;
-      const QString needle = query.simplified().toCaseFolded();
-      QString text;
-      QList<qsizetype> starts;
-      for (const PdfSupport::PdfWord& word : page.words) {
-        if (!text.isEmpty()) text += QLatin1Char(' ');
-        starts.append(text.size());
-        text += word.text.simplified().toCaseFolded();
-      }
-      for (qsizetype from = 0;;) {
-        const qsizetype at = text.indexOf(needle, from);
-        if (at < 0) break;
-        const qsizetype end = at + needle.size();
-        QList<int> words;
-        for (qsizetype index = 0; index < starts.size(); ++index) {
-          const qsizetype wordEnd = index + 1 < starts.size() ? starts.at(index + 1) - 1 : text.size();
-          if (starts.at(index) < end && wordEnd > at) words.append(static_cast<int>(index));
-        }
-        if (!words.isEmpty()) found.append(words);
-        from = end;
-      }
-      return found;
-    };
-    QElapsedTimer timer;
-    timer.start();
-    const QList<QList<int>> many = PdfSupport::wordsMatching(large, QStringLiteral("a"));
-    QVERIFY(many.size() > 40'000);
-    QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
-    // The reference is quadratic, so it is compared on a smaller page.
-    for (const QString& query : {QStringLiteral("a"), QStringLiteral("ana"), QStringLiteral("a  b"), QStringLiteral("x a"),
-                                 QStringLiteral("cab  aa x a banana"), QStringLiteral("b c")}) {
-      QCOMPARE(PdfSupport::wordsMatching(page, query), reference(query));
-    }
-  }
-
-  void pdfSelectionKeepsLinesApartWhenTheGapIsReal() {
-    PdfSupport::PdfPageText page;
-    page.pageSize = QSizeF(600, 800);
-    const auto add = [&page](qreal y, qreal height) {
-      PdfSupport::PdfWord word;
-      word.box = QRectF(100, y, 50, height);
-      word.text = QStringLiteral("x");
-      page.words.append(word);
-    };
-    // A tall heading and a word whose centre sits inside it share a line; a
-    // line a whole height below does not.
-    add(100, 20);
-    add(104, 10);
-    add(140, 10);
-    QCOMPARE(PdfSupport::wordsText(page, {0, 1, 2}), QStringLiteral("x x\nx"));
-
-    // Two columns keep their own lines. Words are joined in the document's
-    // flow order, which is the order pdftotext emits and the order the file
-    // itself reads, so a column-major page stays column-major here.
-    PdfSupport::PdfPageText columns;
-    columns.pageSize = QSizeF(600, 800);
-    const auto addColumn = [&columns](qreal x, qreal y) {
-      PdfSupport::PdfWord word;
-      word.box = QRectF(x, y, 50, 10);
-      word.text = QStringLiteral("w");
-      columns.words.append(word);
-    };
-    addColumn(100, 100);
-    addColumn(100, 120);
-    addColumn(400, 100);
-    QCOMPARE(PdfSupport::wordsText(columns, {0, 1, 2}), QStringLiteral("w\nw\nw"));
-    // Two words on one visual line that are adjacent in flow order share it.
-    QCOMPARE(PdfSupport::wordsText(columns, {2, 0, 1}), QStringLiteral("w w\nw"));
-    QCOMPARE(PdfSupport::wordLines(columns, {2, 0, 1}).size(), 2);
-  }
-
-  void pdfSelectionReadsBboxOutput() {
-    // The shape of what `pdftotext -bbox` writes, including the header, the
-    // entities the reader has to turn back into text, and a second page that
-    // must be left alone.
-    const QByteArray xml =
-        QStringLiteral(
-            "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\" "
-            "\"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n"
-            "<html xmlns=\"http://www.w3.org/1999/xhtml\">\n"
-            "<head><title></title><meta name=\"Producer\" content=\"Skia/PDF m120\"/></head>\n"
-            "<body><doc>\n"
-            "  <page width=\"595.919980\" height=\"842.880000\">\n"
-            "    <word xMin=\"143.027342\" yMin=\"53.028806\" xMax=\"198.536861\" "
-            "yMax=\"68.110837\">INVOICE</word>\n"
-            "    <word xMin=\"20.999999\" yMin=\"116.352534\" xMax=\"51.511228\" "
-            "yMax=\"126.407221\">GitHub,</word>\n"
-            "    <word xMin=\"54.011716\" yMin=\"116.352534\" xMax=\"68.518063\" "
-            "yMax=\"126.407221\">Inc.</word>\n"
-            "    <word xMin=\"20.999999\" yMin=\"126.852534\" xMax=\"46.521970\" "
-            "yMax=\"136.907221\">Tom&amp;Jerry</word>\n"
-            "  </page>\n"
-            "  <page width=\"595.919980\" height=\"842.880000\">\n"
-            "    <word xMin=\"1\" yMin=\"1\" xMax=\"2\" yMax=\"2\">later page</word>\n"
-            "  </page>\n"
-            "</doc></body></html>")
-            .toUtf8();
-
-    const PdfSupport::PdfPageText page = PdfSupport::parsePageWords(xml);
-    QCOMPARE(page.pageSize, QSizeF(595.919980, 842.880000));
-    QCOMPARE(page.words.size(), 4);
-    QCOMPARE(page.words.at(0).text, QStringLiteral("INVOICE"));
-    QCOMPARE(page.words.at(0).box, QRectF(143.027342, 53.028806, 198.536861 - 143.027342,
-                                           68.110837 - 53.028806));
-    QCOMPARE(page.words.at(3).text, QStringLiteral("Tom&Jerry"));
-    // Only the first page of the input is read.
-    for (const PdfSupport::PdfWord& word : page.words) {
-      QVERIFY(word.text != QStringLiteral("later page"));
-    }
-
-    // The heading is its own line, and the address lines below it are two more.
-    QCOMPARE(PdfSupport::wordsText(page, {0, 1, 2, 3}),
-             QStringLiteral("INVOICE\nGitHub, Inc.\nTom&Jerry"));
-    const QList<QRectF> lines = PdfSupport::wordLines(page, {0, 1, 2, 3});
-    QCOMPARE(lines.size(), 3);
-    // Normalized, so the highlight can be drawn at any zoom.
-    QVERIFY(qAbs(lines.at(1).width() * page.pageSize.width() - (68.518063 - 20.999999)) < 1e-6);
-
-    // A page that cannot be read is refused whole: a half-read page would place
-    // every word wrongly.
-    QVERIFY(PdfSupport::parsePageWords(QByteArray(PdfSupport::kPageByteLimit + 1, 'x')).pageSize.isEmpty());
-    QVERIFY(PdfSupport::parsePageWords(
-        "<!DOCTYPE page [<!ENTITY expanded 'untrusted'>]>"
-        "<page width=\"600\" height=\"800\"><word xMin=\"1\" yMin=\"1\" xMax=\"10\" yMax=\"10\">"
-        "&expanded;</word></page>").pageSize.isEmpty());
-    QVERIFY(PdfSupport::parsePageWords(QByteArray()).pageSize.isEmpty());
-    QVERIFY(PdfSupport::parsePageWords("<html><body><doc>").pageSize.isEmpty());
-    QVERIFY(PdfSupport::parsePageWords("<page width=\"0\" height=\"0\"/>").pageSize.isEmpty());
-    QVERIFY(PdfSupport::parsePageWords("<page width=\"600\" height=\"800\"><word xMin=\"1\"")
-                .pageSize.isEmpty());
-    // A page with no words in it is a real answer: an image-only page.
-    const PdfSupport::PdfPageText scanned =
-        PdfSupport::parsePageWords("<page width=\"600\" height=\"800\"/>");
-    QCOMPARE(scanned.pageSize, QSizeF(600, 800));
-    QVERIFY(scanned.words.isEmpty());
-    QVERIFY(PdfSupport::wordsText(scanned, {0}).isEmpty());
-  }
-
-  void pdfSelectionCopiesTheDraggedWords() {
-    const QString page = QFINDTESTDATA("fixtures/pdf/text-page.pdf");
-    // A missing fixture is a broken checkout, not a reason to report this
-    // passing: the assertions below are the only coverage of the page words.
-    QVERIFY(!page.isEmpty());
-    if (!PdfSupport::textAvailable()) {
-      QSKIP("pdftotext is not installed");
-    }
-
-    PdfInspector inspector;
-    QSignalSpy changed(&inspector, &PdfInspector::selectionChanged);
-    QSignalSpy failed(&inspector, &PdfInspector::selectionFailed);
-    inspector.inspect(page);
-    QTRY_VERIFY_WITH_TIMEOUT(!inspector.loading(), 8000);
-    QCOMPARE(inspector.pageCount(), 1);
-    QVERIFY(!inspector.hasSelection());
-
-    // A drag over the page selects the words on it, which the first one on a
-    // page has to wait for.
-    inspector.updateSelection(1, 0.0, 0.0, 1.0, 1.0);
-    QTRY_VERIFY_WITH_TIMEOUT(inspector.hasSelection(), 8000);
-    QVERIFY(changed.size() >= 1);
-    QCOMPARE(failed.size(), 0);
-    QCOMPARE(inspector.selectionPage(), 1);
-    QVERIFY(inspector.selectionText().contains(QStringLiteral("Omaroll")));
-    QVERIFY(inspector.selectionText().contains(QStringLiteral("Second")));
-
-    const QVariantList rects = inspector.selectionRects();
-    QCOMPARE(rects.size(), 2); // one highlight per line
-    for (const QVariant& value : rects) {
-      const QRectF box = value.toRectF();
-      QVERIFY(box.width() > 0 && box.height() > 0);
-      QVERIFY(box.left() >= 0 && box.top() >= 0 && box.right() <= 1 && box.bottom() <= 1);
-    }
-    const QString wholePage = inspector.selectionText();
-
-    // The viewer clears the selection as a new press begins the next drag, so
-    // the drag below arrives after a clear and still has to be answered from the
-    // page's words rather than read again. It is strictly shorter, so it cannot
-    // pass on a selection left over from the drag above.
-    inspector.clearSelection();
-    QVERIFY(!inspector.hasSelection());
-    const QRectF firstLine = rects.first().toRectF();
-    inspector.updateSelection(1, firstLine.left(), firstLine.top(), firstLine.right(),
-                              firstLine.bottom());
-    QTRY_VERIFY(inspector.hasSelection());
-    QCOMPARE(failed.size(), 0);
-    QVERIFY(inspector.selectionText().size() < wholePage.size());
-    QVERIFY(wholePage.contains(inspector.selectionText()));
-    QCOMPARE(inspector.selectionRects().size(), 1);
-
-    // Copying reports one outcome, never none and never two, and the count is
-    // the words that were selected rather than a number of its own.
-    QSignalSpy copied(&inspector, &PdfInspector::selectionCopied);
-    const int selectedWords =
-        inspector.selectionText().split(QRegularExpression(QStringLiteral("\\s+")),
-                                       Qt::SkipEmptyParts).size();
-    QVERIFY(selectedWords >= 2);
-    inspector.copySelection();
-    QTRY_VERIFY_WITH_TIMEOUT(copied.size() + failed.size() >= 1, 8000);
-    QCOMPARE(copied.size() + failed.size(), 1);
-    if (copied.size() == 1) {
-      QCOMPARE(copied.first().first().toInt(), selectedWords);
-    }
-
-    // A drag that touches no words says so and leaves nothing selected.
-    failed.clear();
-    copied.clear();
-    inspector.updateSelection(1, 0.05, 0.90, 0.95, 0.99);
-    QTRY_COMPARE_WITH_TIMEOUT(failed.size(), 1, 8000);
-    QVERIFY(!inspector.hasSelection());
-    QVERIFY(inspector.selectionRects().isEmpty());
-
-    // Clearing drops the words and the highlight; copying afterwards says
-    // there is nothing to copy rather than putting an empty string on the
-    // clipboard.
-    inspector.updateSelection(1, 0.0, 0.0, 1.0, 1.0);
-    QTRY_VERIFY_WITH_TIMEOUT(inspector.hasSelection(), 8000);
-    inspector.clearSelection();
-    QVERIFY(!inspector.hasSelection());
-    QVERIFY(inspector.selectionRects().isEmpty());
-    QCOMPARE(inspector.selectionPage(), 0);
-    failed.clear();
-    copied.clear();
-    inspector.copySelection();
-    QCOMPARE(failed.size(), 1);
-    QCOMPARE(copied.size(), 0);
-
-    // An empty drag is a click: it clears what is there and reports nothing.
-    // The selection is made first, so this cannot pass on an empty state alone.
-    inspector.updateSelection(1, 0.0, 0.0, 1.0, 1.0);
-    QTRY_VERIFY_WITH_TIMEOUT(inspector.hasSelection(), 8000);
-    failed.clear();
-    inspector.updateSelection(1, 0.5, 0.5, 0.5, 0.5);
-    QVERIFY(!inspector.hasSelection());
-    QCOMPARE(failed.size(), 0);
-
-    // A page outside the document is refused, and so is a document-less
-    // inspector.
-    failed.clear();
-    inspector.updateSelection(2, 0.0, 0.0, 1.0, 1.0);
-    QCOMPARE(failed.size(), 1);
-    PdfInspector detached;
-    QSignalSpy detachedFailed(&detached, &PdfInspector::selectionFailed);
-    detached.updateSelection(1, 0.0, 0.0, 1.0, 1.0);
-    QCOMPARE(detachedFailed.size(), 1);
-  }
-
-  void pdfSelectionCancelledReadIsNotAFailure() {
-    const QString page = QFINDTESTDATA("fixtures/pdf/text-page.pdf");
-    // A missing fixture is a broken checkout, not a reason to report this
-    // passing: the assertions below are the only coverage of the page words.
-    QVERIFY(!page.isEmpty());
-    if (!PdfSupport::textAvailable()) {
-      QSKIP("pdftotext is not installed");
-    }
-
-    PdfInspector inspector;
-    QSignalSpy failed(&inspector, &PdfInspector::selectionFailed);
-    inspector.inspect(page);
-    QTRY_COMPARE_WITH_TIMEOUT(inspector.pageCount(), 1, 8000);
-
-    // A drag that lands while the page's words are still being read, then a
-    // clear: a press or a closed viewer does exactly this, and cancelling a read
-    // is not something to report as a failure.
-    inspector.updateSelection(1, 0.0, 0.0, 1.0, 1.0);
-    inspector.clearSelection();
-    QTest::qWait(500);
-    QCOMPARE(failed.size(), 0);
-    QVERIFY(!inspector.hasSelection());
-
-    // The page can still be read afterwards.
-    inspector.updateSelection(1, 0.0, 0.0, 1.0, 1.0);
-    QTRY_VERIFY_WITH_TIMEOUT(inspector.hasSelection(), 8000);
-    QCOMPARE(failed.size(), 0);
-    QVERIFY(inspector.selectionText().contains(QStringLiteral("Omaroll")));
   }
 
   void pdfPageRenderTakesAnOpenDimension() {
@@ -8758,6 +8178,10 @@ private slots:
     environment.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("software"));
     environment.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QString());
     environment.insert(QStringLiteral("QT_FORCE_STDERR_LOGGING"), QStringLiteral("1"));
+    // No document viewer on this machine's lists either: the PDF stays here,
+    // in the library, as it does where none is installed.
+    environment.insert(QStringLiteral("XDG_DATA_DIRS"), dir.path());
+    environment.insert(QStringLiteral("XDG_CONFIG_DIRS"), dir.path());
     process.setProcessEnvironment(environment);
     process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/omaroll"), {pdf});
     QVERIFY(process.waitForStarted());
@@ -8770,6 +8194,89 @@ private slots:
     });
     QVERIFY2(!process.waitForFinished(1500), process.readAllStandardError().constData());
     QVERIFY(!process.readAllStandardError().contains("unsupported media file"));
+  }
+
+  // A PDF opened from the file manager goes to the document viewer, and the
+  // launch gives PDFs back if Omaroll was still their default. When the
+  // viewer cannot start, the PDF opens in the library rather than vanishing.
+  void executableHandsAPdfToTheDocumentViewer() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString pdf = dir.filePath(QStringLiteral("report.pdf"));
+    {
+      QPdfWriter writer(pdf);
+      QPainter painter(&writer);
+      QVERIFY(painter.isActive());
+      painter.drawText(QPoint(100, 100), QStringLiteral("Handed off"));
+    }
+    const auto write = [](const QString& path, const QByteArray& bytes) {
+      QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+      QFile file(path);
+      QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(file.write(bytes), bytes.size());
+    };
+    // xdg-mime passes over defaults whose program is missing, so both run one.
+    write(dir.filePath("applications/viewer.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Test Viewer\nExec=/usr/bin/true %U\n"
+          "MimeType=application/pdf;\n");
+    write(dir.filePath("applications/io.github.tsouth89.omaroll.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Omaroll\nExec=/usr/bin/true %F\n");
+    write(dir.filePath("applications/mimeinfo.cache"), "[MIME Cache]\napplication/pdf=viewer.desktop;\n");
+    write(dir.filePath("mimeapps.list"),
+          "[Default Applications]\napplication/pdf=io.github.tsouth89.omaroll.desktop\n");
+    const QString log = dir.filePath(QStringLiteral("gio.log"));
+    write(dir.filePath("bin/gio"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$GIO_LOG\"\nexit ${GIO_EXIT:-0}\n");
+    QVERIFY(QFile::setPermissions(dir.filePath("bin/gio"),
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    auto environment = QProcessEnvironment::systemEnvironment();
+    for (const QString& name : {QStringLiteral("HOME"), QStringLiteral("XDG_CONFIG_HOME"),
+                                QStringLiteral("XDG_DATA_HOME"), QStringLiteral("XDG_CACHE_HOME"),
+                                QStringLiteral("XDG_DATA_DIRS"), QStringLiteral("XDG_CONFIG_DIRS"),
+                                QStringLiteral("XDG_PICTURES_DIR"), QStringLiteral("XDG_VIDEOS_DIR"),
+                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
+                                QStringLiteral("OMARCHY_SCREENRECORD_DIR")})
+      environment.insert(name, dir.path());
+    environment.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QString());
+    environment.insert(QStringLiteral("WAYLAND_DISPLAY"), QFileInfo(dir.path()).fileName());
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    environment.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("software"));
+    environment.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QString());
+    environment.insert(QStringLiteral("PATH"), dir.filePath("bin") + u':' + environment.value("PATH"));
+    environment.insert(QStringLiteral("GIO_LOG"), log);
+
+    QProcess process;
+    process.setProcessEnvironment(environment);
+    process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/omaroll"), {pdf});
+    QVERIFY(process.waitForFinished(20000));
+    QCOMPARE(process.exitCode(), 0);
+    QFile launched(log);
+    QVERIFY(launched.open(QIODevice::ReadOnly));
+    const QList<QByteArray> arguments = launched.readAll().split('\n');
+    QCOMPARE(arguments.value(0), QByteArray("launch"));
+    QCOMPARE(arguments.value(1), dir.filePath("applications/viewer.desktop").toUtf8());
+    QCOMPARE(arguments.value(2), QFileInfo(pdf).canonicalFilePath().toUtf8());
+    // And PDFs now open in the viewer without Omaroll in between.
+    QFile list(dir.filePath("mimeapps.list"));
+    QVERIFY(list.open(QIODevice::ReadOnly));
+    const QByteArray lists = list.readAll();
+    QVERIFY2(lists.contains("application/pdf=viewer.desktop"), lists.constData());
+    QVERIFY2(!lists.contains("omaroll"), lists.constData());
+
+    // gio could not start the viewer: Omaroll opens the PDF itself.
+    environment.insert(QStringLiteral("GIO_EXIT"), QStringLiteral("1"));
+    QProcess fallback;
+    fallback.setProcessEnvironment(environment);
+    fallback.start(QCoreApplication::applicationDirPath() + QStringLiteral("/omaroll"), {pdf});
+    QVERIFY(fallback.waitForStarted());
+    const auto stop = qScopeGuard([&] {
+      fallback.terminate();
+      if (!fallback.waitForFinished(3000)) {
+        fallback.kill();
+        fallback.waitForFinished();
+      }
+    });
+    QVERIFY2(!fallback.waitForFinished(3000), fallback.readAllStandardError().constData());
   }
 
   void videoNameOnImageFileStaysAnImage() {
@@ -8825,6 +8332,198 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(!inspector.loading(), 5000);
     QCOMPARE(inspector.pageCount(), 2);
     QVERIFY(inspector.error().isEmpty());
+  }
+
+  void pdfAppReadsDesktopEntries() {
+    const auto entry = PdfApp::readEntry(QStringLiteral(
+        "# comment\n[Desktop Entry]\nName[de]=Dokumentbetrachter\nName=Document Viewer\n"
+        "Type=Application\nExec=papers %U\n[Desktop Action new]\nName=New Window\n"));
+    QCOMPARE(entry.name, QStringLiteral("Document Viewer"));
+    QVERIFY(entry.offered);
+    QVERIFY(!PdfApp::readEntry("[Desktop Entry]\nName=A\nType=Application\nNoDisplay=true\n").offered);
+    QVERIFY(!PdfApp::readEntry("[Desktop Entry]\nName=A\nType=Application\nHidden=true\n").offered);
+    QVERIFY(!PdfApp::readEntry("[Desktop Entry]\nName=A\nType=Link\n").offered);
+    // Keys outside the main group say nothing about the app.
+    QVERIFY(!PdfApp::readEntry("[Other]\nType=Application\nName=A\n").offered);
+    QVERIFY(PdfApp::readEntry("[Other]\nName=B\n[Desktop Entry]\nType=Application\n").name.isEmpty());
+  }
+
+  void pdfAppListsHandlersOfOneSection() {
+    const QString text = QStringLiteral(
+        "[Added Associations]\napplication/pdf=added.desktop;\n"
+        "[Default Applications]\nimage/png=imv.desktop\n"
+        " application/pdf = org.gnome.Papers.desktop; okular.desktop;;org.gnome.Papers.desktop\n"
+        "application/pdfx=other.desktop\n");
+    QCOMPARE(PdfApp::handlersIn(text, QStringLiteral("Default Applications")),
+             (QStringList{"org.gnome.Papers.desktop", "okular.desktop"}));
+    QCOMPARE(PdfApp::handlersIn(text, QStringLiteral("Added Associations")),
+             QStringList{"added.desktop"});
+    QVERIFY(PdfApp::handlersIn(text, QStringLiteral("MIME Cache")).isEmpty());
+  }
+
+  void pdfAppPrefersTheUsersChoiceThenADocumentViewer() {
+    const QString omaroll = QStringLiteral("io.github.tsouth89.omaroll.desktop");
+    const QStringList installed{"brave-browser.desktop", "libreoffice-draw.desktop", omaroll,
+                                "org.pwmt.zathura.desktop", "org.gnome.Papers.desktop"};
+    // Omaroll never hands a PDF to itself, so its own default is passed over.
+    QCOMPARE(PdfApp::candidates(omaroll, QString(), installed),
+             (QStringList{"org.gnome.Papers.desktop", "org.pwmt.zathura.desktop",
+                          "brave-browser.desktop", "libreoffice-draw.desktop"}));
+    QCOMPARE(PdfApp::candidates("brave-browser.desktop", "org.gnome.Papers.desktop", installed).mid(0, 3),
+             (QStringList{"brave-browser.desktop", "org.gnome.Papers.desktop", "org.pwmt.zathura.desktop"}));
+    // Omarchy's default comes before the usual viewers.
+    QCOMPARE(PdfApp::candidates(QString(), "org.pwmt.zathura.desktop", installed).first(),
+             QStringLiteral("org.pwmt.zathura.desktop"));
+    // Ids that are not plain desktop file names are never looked up.
+    QVERIFY(PdfApp::candidates("../x.desktop", "papers", {}).isEmpty());
+  }
+
+  // A user upgrading from Omaroll as their PDF app gets the app it replaced
+  // back, or the document viewer when nothing was recorded, and only once.
+  void pdfDefaultIsGivenBackOnce() {
+    if (QStandardPaths::findExecutable(QStringLiteral("xdg-mime")).isEmpty()) {
+      QSKIP("xdg-mime is not installed");
+    }
+    QTemporaryDir dir;
+    QList<QPair<const char*, QByteArray>> saved;
+    for (const char* name : {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS",
+                             "XDG_CURRENT_DESKTOP"}) {
+      saved.append({name, qgetenv(name)});
+    }
+    const auto cleanup = qScopeGuard([&] {
+      for (const auto& pair : saved)
+        pair.second.isNull() ? qunsetenv(pair.first) : qputenv(pair.first, pair.second);
+    });
+    const auto write = [](const QString& path, const QByteArray& bytes) {
+      QFile file(path);
+      QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(file.write(bytes), bytes.size());
+    };
+    const auto query = [] {
+      QProcess process;
+      process.start(QStringLiteral("xdg-mime"), {"query", "default", "application/pdf"});
+      process.waitForFinished(5000);
+      return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+    };
+    const auto setUp = [&](const QString& name) {
+      const QString root = dir.filePath(name);
+      qputenv("XDG_CONFIG_HOME", (root + "/config").toUtf8());
+      qputenv("XDG_DATA_HOME", (root + "/data").toUtf8());
+      qputenv("XDG_DATA_DIRS", (root + "/system").toUtf8());
+      qputenv("XDG_CONFIG_DIRS", (root + "/system").toUtf8());
+      qputenv("XDG_CURRENT_DESKTOP", "");
+      QVERIFY(QDir().mkpath(root + "/config"));
+      QVERIFY(QDir().mkpath(root + "/system"));
+      const QString apps = root + "/data/applications/";
+      QVERIFY(QDir().mkpath(apps));
+      // xdg-mime passes over a default whose program is not installed, so
+      // every entry here runs one that is, Omaroll's included.
+      for (const auto& [id, title] : QList<QPair<QString, QByteArray>>{
+               {"io.github.tsouth89.omaroll.desktop", "Omaroll"},
+               {"org.gnome.Papers.desktop", "Document Viewer"}, {"brave-browser.desktop", "Brave"},
+               {"evince.desktop", "Evince"}}) {
+        // Omaroll's own entry no longer offers PDFs, as after an upgrade.
+        write(apps + id, "[Desktop Entry]\nType=Application\nName=" + title + "\nExec=/usr/bin/true %U\n" +
+                             (title == "Omaroll" ? QByteArray("MimeType=image/png;\n")
+                                                 : QByteArray("MimeType=application/pdf;\n")));
+      }
+      // The cache lists a browser first, as Arch's does.
+      write(apps + "mimeinfo.cache",
+            "[MIME Cache]\napplication/pdf=brave-browser.desktop;evince.desktop;org.gnome.Papers.desktop;\n");
+    };
+    // The desktop file no longer offers PDFs, yet a line naming Omaroll still
+    // makes it the default: that is what an upgrade leaves behind.
+    const QByteArray omarollLine =
+        "[Default Applications]\napplication/pdf=io.github.tsouth89.omaroll.desktop\n";
+
+    // Nothing recorded: the document viewer, not the browser the cache names.
+    setUp("unrecorded");
+    write(dir.filePath("unrecorded/config/mimeapps.list"), omarollLine);
+    QCOMPARE(query(), QStringLiteral("io.github.tsouth89.omaroll.desktop"));
+    QVERIFY(MimeDefaults::releasePdf());
+    QCOMPARE(query(), QStringLiteral("org.gnome.Papers.desktop"));
+    const auto found = PdfApp::find();
+    QVERIFY(found);
+    QCOMPARE(found->name, QStringLiteral("Document Viewer"));
+    // Once only: Omaroll chosen again afterwards is the user's own choice.
+    write(dir.filePath("unrecorded/config/mimeapps.list"), omarollLine);
+    QVERIFY(MimeDefaults::releasePdf());
+    QCOMPARE(query(), QStringLiteral("io.github.tsouth89.omaroll.desktop"));
+    // And still nothing reads PDFs in Omaroll: the next app answers.
+    const auto next = PdfApp::find();
+    QVERIFY(next);
+    QCOMPARE(next->id, QStringLiteral("org.gnome.Papers.desktop"));
+
+    // An older --set-default pdf recorded what it replaced: that comes back.
+    setUp("recorded");
+    write(dir.filePath("recorded/config/mimeapps.list"),
+          "[Default Applications]\napplication/pdf=evince.desktop\n");
+    MimeDefaults defaults;
+    QVERIFY(defaults.apply(false, "pdf").contains("-> io.github.tsouth89.omaroll.desktop"));
+    QCOMPARE(query(), QStringLiteral("io.github.tsouth89.omaroll.desktop"));
+    QVERIFY(MimeDefaults::releasePdf());
+    QCOMPARE(query(), QStringLiteral("evince.desktop"));
+
+    // Omaroll ahead of another app on the line, with nothing recorded: the
+    // other app was chosen too, and stays.
+    setUp("shared");
+    write(dir.filePath("shared/config/mimeapps.list"),
+          "[Default Applications]\napplication/pdf=io.github.tsouth89.omaroll.desktop;evince.desktop;\n");
+    QVERIFY(MimeDefaults::releasePdf());
+    QCOMPARE(query(), QStringLiteral("evince.desktop"));
+
+    // The hand-back's own note is not a type left to restore: setting and
+    // restoring pictures afterwards still removes the list it made.
+    setUp("structure");
+    // Another app answers for pictures, or Omaroll would already be their default.
+    write(dir.filePath("structure/data/applications/imv.desktop"),
+          "[Desktop Entry]\nType=Application\nName=imv\nExec=/usr/bin/true %F\nMimeType=image/png;\n");
+    write(dir.filePath("structure/data/applications/mimeinfo.cache"),
+          "[MIME Cache]\napplication/pdf=brave-browser.desktop;\nimage/png=imv.desktop;\n");
+    QVERIFY(MimeDefaults::releasePdf());
+    const QString setImages = defaults.apply(false, "images");
+    QVERIFY2(setImages.contains("-> io.github.tsouth89.omaroll.desktop"), qPrintable(setImages));
+    QVERIFY(QFileInfo::exists(dir.filePath("structure/config/mimeapps.list")));
+    defaults.apply(true, "images");
+    QVERIFY(defaults.succeeded());
+    QVERIFY(!QFileInfo::exists(dir.filePath("structure/config/mimeapps.list")));
+
+    // An entry left by an uninstalled app is passed over, and a desktop id
+    // with a hyphen can name a file in a folder below applications/.
+    setUp("entries");
+    write(dir.filePath("entries/data/applications/stale.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Gone\nExec=/nonexistent/reader %U\n"
+          "MimeType=application/pdf;\n");
+    write(dir.filePath("entries/config/mimeapps.list"),
+          "[Default Applications]\napplication/pdf=stale.desktop\n");
+    {
+      const auto found = PdfApp::find();
+      QVERIFY(found);
+      QVERIFY(found->id != QStringLiteral("stale.desktop"));
+    }
+    QVERIFY(QDir().mkpath(dir.filePath("entries/data/applications/vendor")));
+    write(dir.filePath("entries/data/applications/vendor/reader.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Vendor Reader\nExec=/usr/bin/true %U\n"
+          "MimeType=application/pdf;\n");
+    write(dir.filePath("entries/config/mimeapps.list"),
+          "[Default Applications]\napplication/pdf=vendor-reader.desktop\n");
+    if (query() == QStringLiteral("vendor-reader.desktop")) {
+      const auto found = PdfApp::find();
+      QVERIFY(found);
+      QCOMPARE(found->id, QStringLiteral("vendor-reader.desktop"));
+      QCOMPARE(found->path, dir.filePath("entries/data/applications/vendor/reader.desktop"));
+    } else {
+      qInfo("xdg-mime does not resolve desktop ids in folders here");
+    }
+
+    // Someone who never made Omaroll their PDF app keeps their choice.
+    setUp("untouched");
+    const QByteArray mine = "[Default Applications]\napplication/pdf=brave-browser.desktop\n";
+    write(dir.filePath("untouched/config/mimeapps.list"), mine);
+    QVERIFY(MimeDefaults::releasePdf());
+    QFile list(dir.filePath("untouched/config/mimeapps.list"));
+    QVERIFY(list.open(QIODevice::ReadOnly));
+    QCOMPARE(list.readAll(), mine);
   }
 
   // --- Filtering and sorting -------------------------------------------
@@ -13468,6 +13167,8 @@ private slots:
     }
     QCOMPARE(registry.primaryActionForKind(false, true), QStringLiteral("open-document"));
     QVERIFY(documents.contains(QStringLiteral("open-document")));
+    // Until a document viewer is found, Space and Enter keep PDFs in Omaroll.
+    QVERIFY(!registry.available(QStringLiteral("open-document")));
     QVERIFY(documents.contains(QStringLiteral("send")));
     QVERIFY(documents.contains(QStringLiteral("rename")));
     QVERIFY(documents.contains(QStringLiteral("trash")));
@@ -18666,23 +18367,6 @@ private:
   }
 
   QTemporaryDir m_scratch;
-
-  // A page laid out in code, in page points: two lines of two words each.
-  static PdfSupport::PdfPageText twoLinePage() {
-    PdfSupport::PdfPageText page;
-    page.pageSize = QSizeF(600, 800);
-    const auto add = [&page](qreal x, qreal y, qreal width, const char* text) {
-      PdfSupport::PdfWord word;
-      word.box = QRectF(x, y, width, 10);
-      word.text = QString::fromLatin1(text);
-      page.words.append(word);
-    };
-    add(100, 100, 40, "Invoice");
-    add(144, 100, 60, "total");
-    add(100, 120, 50, "Paid");
-    add(154, 120, 30, "today");
-    return page;
-  }
 };
 
 int main(int argc, char* argv[]) {

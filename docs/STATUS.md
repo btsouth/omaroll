@@ -111,5 +111,5 @@ fractional scaling or Wayland presentation performance. Use the
 [desktop acceptance checklist](../tests/README.md#desktop-acceptance) for that
 coverage, with disposable files for operations that change media.
 
-PDF text selection is shipped. PDF links still need a dependency and licensing
-decision before implementation; see the [roadmap](ROADMAP.md#open-questions).
+PDFs are read in the document viewer (Papers on Omarchy) since the next
+release; Omaroll lists, previews and searches them.
