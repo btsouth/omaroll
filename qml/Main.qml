@@ -1471,7 +1471,15 @@ ApplicationWindow {
                 root.requestDelete(path)
             }
         }
-        onDetailRequested: function (index) { root.openDetail(index, false) }
+        // Enter and a double click read a PDF in the document viewer; the
+        // preview is still in its menu, and it opens there with no viewer.
+        onDetailRequested: function (index) {
+            if (Captures.isDocumentAt(index) && Registry.available("open-document")) {
+                root.perform("open-document", Captures.pathAt(index))
+            } else {
+                root.openDetail(index, false)
+            }
+        }
         onContextRequested: function(index, x, y) { root.openContextMenu(index, x, y) }
     }
 
@@ -1519,7 +1527,8 @@ ApplicationWindow {
             })
         rows.push({id: "copy-path", label: "Copy path", available: true, group: "File", shortcut: "Ctrl+Shift+C"},
                   {id: "copy-name", label: "Copy file name", available: true, group: "File"})
-        rows.unshift({id: "preview", label: "Open in Omaroll", available: true, group: "File"})
+        rows.unshift({id: "preview", label: Captures.isDocumentAt(index) ? "Preview in Omaroll" : "Open in Omaroll",
+                      available: true, group: "File"})
         root.insertOrganize(rows, {available: true})
         return rows
     }
@@ -2992,7 +3001,7 @@ ApplicationWindow {
         sequences: ShortcutCatalog.sequence("library", "escape")
         enabled: !root.popupOpen && (root.anySheetOpen || !filters.searchActive)
         onActivated: {
-            // Unwind the viewer's editor/menu before PDF selection or preview.
+            // Unwind the viewer's editor/menu before the preview.
             // A nested sheet keeps Escape until it closes.
             if (!root.modalOpen && detail.visible && detail.dismissTransient()) {
                 return

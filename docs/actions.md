@@ -23,7 +23,7 @@ and **About** in Settings lists every missing tool with its `pacman` command.
 | Image | Correct a selection | native |
 | Image | Compare side by side | native |
 | Image or PDF | Print | `lp` (CUPS) |
-| PDF | Open document *(default)* | `sushi` |
+| PDF | Open in your document viewer *(default)* | the PDF default, or Papers when that is Omaroll |
 | Any | Open in Omaroll · Albums and tags | native |
 | Any | Rename in place | native, extension preserved |
 | Any | Copy image or file | the picture, with a PNG for clipboard history ([details](#copying-pictures)); other files as file URIs (`wl-copy`) |

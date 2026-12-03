@@ -126,9 +126,10 @@ quick viewer separately, including both themes and narrow windows.
    the pair is grouped without either file being modified.
 7. Add a tag and saved view, restart Omaroll, and verify both persist. Rename a
    tagged file inside Omaroll and verify its tag follows it.
-8. Open a multipage PDF from the file manager and verify thumbnails, page
-   navigation, continuous scrolling, fit page, text search, word selection and
-   copying. Check details, rename, organize, send and Trash actions.
+8. Open a multipage PDF from the file manager and verify it opens in the
+   document viewer. In the library, check its thumbnail, that Enter opens it in
+   the document viewer, and that its preview scrolls and drags through the pages
+   with nothing over them. Check details, rename, organize, send and Trash actions.
 9. Switch Omarchy themes while Omaroll is open and confirm the chrome updates
    without changing the media colors.
 10. Move a disposable file to Trash and restore it from the desktop Trash.
@@ -381,7 +382,7 @@ wrote, from `tests/fuzz/driver.cpp`, with ASan and UBSan:
 | `fuzz_launch` | `LaunchRequest::parseStart` |
 | `fuzz_ipc` | single-instance JSON frame (`SingleInstance::parseFrame`) |
 | `fuzz_matroska` | EBML `readVint` and `hasMatroskaVideoTrack` |
-| `fuzz_pdf` | `pdftotext -bbox` output (`PdfSupport::parsePageWords`) |
+| `fuzz_pdf` | Desktop entries and MIME caches (`PdfApp`) |
 | `fuzz_image` | image headers through `PinnedImageReader`, and `ImageBudget` arithmetic |
 | `fuzz_raw` | `CameraRaw::readMetadata` (TIFF, ISO BMFF, Fujifilm) |
 | `fuzz_subtitles` | sidecar SRT and WebVTT parsing |

@@ -28,6 +28,9 @@ class ActionLauncher final : public QObject {
   // "Making ..." line on this, because a transcode can run for minutes with
   // nothing else on screen saying anything is happening.
   Q_PROPERTY(QStringList pendingOutputs READ pendingOutputs NOTIFY pendingOutputsChanged)
+  // The name of the app PDFs are read in ("Document Viewer"), empty until it
+  // is known and when none is installed. refreshDocumentApp() looks it up.
+  Q_PROPERTY(QString documentApp READ documentApp NOTIFY documentAppChanged)
 
 public:
   explicit ActionLauncher(QObject* parent = nullptr,
@@ -44,6 +47,12 @@ public:
   bool showInFolder(const QString& path);
   // Always show the desktop's compatible-application chooser, without changing MIME defaults.
   bool openWith(const QString& path);
+  // PDFs are read in a document viewer, not here: the user's default for
+  // PDFs, or Papers on Omarchy when that default is Omaroll. Looked up off
+  // the GUI thread each time, so a newly installed viewer is used at once.
+  bool openDocuments(const QStringList& paths);
+  [[nodiscard]] QString documentApp() const { return m_documentApp; }
+  Q_INVOKABLE void refreshDocumentApp();
   // The desktop's file chooser, for pictures, videos and PDFs outside the
   // library. What is chosen arrives as openRequested(), and opens the way
   // it would from the file manager. Cancelling says nothing.
@@ -235,6 +244,7 @@ signals:
   void keepOneFinished(int moved, const QStringList& skipped, const QVariantList& trashed);
   void transferFinished(int job, const QVariantMap& result);
   void transferringChanged();
+  void documentAppChanged();
 
 private:
   [[nodiscard]] static bool capturedFileMatches(const QVariantMap& target);
@@ -262,6 +272,8 @@ private:
   QSet<QProcess*> m_trackedProcesses;
   QSet<QString> m_pendingOutputs;
   QSet<QString> m_pendingOpenWith;
+  QString m_documentApp;
+  void setDocumentApp(const QString& name);
   QDBusConnection m_bus;
   QString m_clipboardHelper;
   quint64 m_copyGeneration = 0;

@@ -311,12 +311,11 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
        .media = Raw},
 
       // --- Anything -------------------------------------------------------
+      // The launcher hands PDFs to the document viewer (PdfApp.h); the row
+      // is named after it and is there only while one is installed.
       {.id = u"open-document"_s,
-       .label = u"Open document"_s,
-       .program = u"sushi"_s,
-       .arguments = {u"{path}"_s},
+       .label = u"Open in document viewer"_s,
        .shortcut = ShortcutTable::hint(QStringLiteral("library"), QStringLiteral("open-document")),
-       .packageHint = u"sushi"_s,
        .media = Document,
        .primary = true},
 
@@ -520,6 +519,9 @@ QVariantList ActionRegistry::actionsForKind(bool video, bool document,
     row[u"label"_s] = definition.id == u"copy"_s
         && (video || document || (!mime.isEmpty() && mime != u"image/png"_s && mime != u"image/jpeg"_s))
         ? u"Copy file"_s : definition.label;
+    if (definition.id == u"open-document"_s && m_launcher && !m_launcher->documentApp().isEmpty()) {
+      row[u"label"_s] = u"Open in %1"_s.arg(m_launcher->documentApp());
+    }
     const QStringList common = {u"copy"_s, u"files"_s, u"open-with"_s, u"print"_s, u"open-document"_s};
     const QStringList editing = {u"omaframe"_s, u"corrections"_s, u"correctionsbatch"_s,
         u"matte"_s, u"compare"_s, u"export"_s, u"trim"_s, u"frame"_s};
@@ -534,8 +536,7 @@ QVariantList ActionRegistry::actionsForKind(bool video, bool document,
     row[u"shortcut"_s] = definition.shortcut;
     row[u"primary"_s] = definition.primary;
     row[u"native"_s] = native;
-    row[u"available"_s] =
-        native || (m_launcher && m_launcher->handlerAvailable(definition.program));
+    row[u"available"_s] = available(definition.id);
     row[u"hint"_s] = definition.packageHint;
     rows.append(row);
   }
@@ -567,6 +568,9 @@ bool ActionRegistry::runBatchWith(const QString& id, const QVariantMap& placehol
 
 bool ActionRegistry::available(const QString& id) const {
   const Definition* definition = find(id);
+  if (definition && definition->id == u"open-document"_s) {
+    return m_launcher && !m_launcher->documentApp().isEmpty();
+  }
   return definition && (definition->program.isEmpty() ||
                         (m_launcher && m_launcher->handlerAvailable(definition->program)));
 }
@@ -588,6 +592,7 @@ bool ActionRegistry::run(const QString& id, const QStringList& paths,
   }
   if (id == u"files"_s) return m_launcher->showInFolder(paths.first());
   if (id == u"open-with"_s) return m_launcher->openWith(paths.first());
+  if (id == u"open-document"_s) return m_launcher->openDocuments(paths);
   if (definition->program.isEmpty()) return false;
 
   if (definition->media == Media::Raw) {

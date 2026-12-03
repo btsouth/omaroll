@@ -1071,10 +1071,6 @@ private slots:
     if (!bomb.isNull()) {
       QVERIFY(bomb.width() <= 200 && bomb.height() <= 200);
     }
-    QVERIFY(PdfSupport::findPages(QStringLiteral("some document text"),
-                                  QStringLiteral("absent"))
-                .isEmpty());
-    QVERIFY(PdfSupport::findPages(QString(), QStringLiteral("query")).isEmpty());
   }
 
   // The details panel and the raw header reader take bytes from outside tools

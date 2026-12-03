@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- PDFs are read in your document viewer (Papers on Omarchy) instead of inside
+  Omaroll. Enter, a double click or Space on a PDF in the library opens it
+  there, and so does opening a PDF from the file manager. The library still
+  lists, previews and searches PDFs.
+- A PDF's preview is its pages, one under the next, to scroll or drag through,
+  with an Open in Document Viewer button below them. The find, page and text
+  selection controls that covered the bottom of the page are gone.
+- Omaroll no longer offers to open PDFs from other apps, and
+  `omaroll --set-default pdf` is refused. If Omaroll was your PDF app, it gives
+  PDFs back once, to the app it replaced or to Papers.
+
 ## 1.20.1
 
 Security, reliability and keyboard fixes.

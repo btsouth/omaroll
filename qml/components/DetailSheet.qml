@@ -33,6 +33,11 @@ Item {
         target: Settings
         function onMarksChanged() { root.actionsRevision++ }
     }
+    // The PDF row is named after the document viewer once it is known.
+    Connections {
+        target: Actions
+        function onDocumentAppChanged() { root.actionsRevision++ }
+    }
     property string fileName: ""
     property string selectionLabel: ""
     property string kindLabel: ""
@@ -55,17 +60,9 @@ Item {
         playerLoader.active = true
     }
     property bool isDocument: false
+    // The page at the top of the preview, 1-based. PDFs are read in the
+    // document viewer; this preview only scrolls through the pages.
     property int pdfPage: 1
-    property int pdfMatchIndex: 0
-    // True scrolls the pages continuously at the window width; false fits one
-    // whole page in the stage, where the zoom and pan controls apply.
-    property bool pdfFitWidth: true
-    // While text selection is on, a drag on the page picks the words under the
-    // pointer instead of panning or scrolling.
-    property bool pdfSelectMode: false
-    // Set while a scroll updates the current page, so the page-changed handler
-    // does not reposition the list back onto a page boundary.
-    property bool pdfScrollFromList: false
     property double stamp: 0
     property string thumbnailVersion: ""
     property bool favorite: false
@@ -217,21 +214,6 @@ Item {
     readonly property bool compactControls: root.fullScreen
         || stage.width < stage.rowChrome + wideTopMeasure.implicitWidth
            + (root.isVideo && !root.slideshowRunning ? transport.minimumWidth : 0)
-    // A document's rows carry words, so each gives way as its own row runs out of
-    // stage. The match steppers go first, while the row they share still fits
-    // whole. The page row shortens its labels before it loses anything: the arrow
-    // and glyph labels cost nothing, while the page box and Copy page text are
-    // only dropped when even those do not fit. The widths come from hidden copies
-    // of the labels, so the decision follows the theme font rather than a guess.
-    readonly property bool pdfDropMatches: root.isDocument
-        && stage.width < 24 + pdfSearchMeasure.implicitWidth
-    readonly property bool compactPdfSearch: root.isDocument
-        && stage.width < 24 + pdfSearchCoreMeasure.implicitWidth
-    readonly property bool compactPdfPage: root.isDocument
-        && stage.width < 24 + pdfPageMeasure.implicitWidth
-    readonly property bool narrowPdfPage: root.compactPdfPage
-        && stage.width < 24 + pdfPageGlyphMeasure.implicitWidth
-    readonly property real pdfPageBoxWidth: Math.max(54, Math.ceil(pdfPageHintMetrics.advanceWidth) + 24)
     readonly property var viewerShortcuts: ShortcutCatalog.previewKeys
     property bool actionNavigationActive: false
     property string focusedActionId: ""
@@ -326,6 +308,7 @@ Item {
            ? (Registry.available("omaframe") && Registry.appliesToKind("omaframe", root.isVideo, root.isDocument, root.path) ? "omaframe" : "matte")
            : Settings.imagePrimaryAction, "corrections"]
     readonly property var primaryActionRows: {
+        void root.actionsRevision
         const rows = Registry.actionsForKind(root.isVideo, root.isDocument, root.path)
         const out = []
         for (const id of root.primaryActionIds) {
@@ -570,32 +553,13 @@ Item {
         root.seekTo(Math.round((Math.max(0, current + direction) + 0.5) * frame))
     }
 
-    function findInPdf() {
-        PdfInfo.find(pdfSearch.text)
-    }
-
-    function stepPdfMatch(delta) {
-        const matches = PdfInfo.matches
-        if (matches.length === 0) {
-            return
-        }
-        let index = root.pdfMatchIndex + delta
-        if (index < 0) {
-            index = matches.length - 1
-        } else if (index >= matches.length) {
-            index = 0
-        }
-        root.pdfMatchIndex = index
-        root.stillReady = false
-        root.pdfPage = matches[index]
-    }
-
     function scrollPdfToPage(page) {
         if (pdfList.count === 0) {
             return
         }
         const index = Math.max(0, Math.min(page - 1, pdfList.count - 1))
         pdfList.positionViewAtIndex(index, ListView.Beginning)
+        root.pdfPage = index + 1
     }
 
     function adjustVolume(amount) {
@@ -758,22 +722,7 @@ Item {
         actionNavigationActive = false
         focusedActionId = ""
         actions.currentIndex = -1
-        // The selection belongs to the document that was open.
-        pdfSelectMode = false
-        PdfInfo.clearSelection()
         visible = false
-    }
-
-    // Leaves PDF text selection behind and says whether it did. Escape asks
-    // this first, so the first Escape after a selection leaves the selection
-    // and the second closes the viewer.
-    function leaveTextSelection() {
-        if (!pdfSelectMode) {
-            return false
-        }
-        pdfSelectMode = false
-        PdfInfo.clearSelection()
-        return true
     }
 
     function finishCaptionEdit() {
@@ -800,7 +749,7 @@ Item {
             if (overflowButton.visible) overflowButton.forceActiveFocus(Qt.OtherFocusReason)
             return true
         }
-        return leaveTextSelection()
+        return false
     }
 
     function dismiss() {
@@ -828,8 +777,6 @@ Item {
         imageSourceHeight = 0
         picture = ({})
         if (path !== "") Library.readPicture(path)
-        // The mode and its selection belong to the document that was open.
-        pdfSelectMode = false
         if (isDocument) {
             PdfInfo.inspect(path)
         } else {
@@ -1036,67 +983,6 @@ Item {
                     PillButton { label: modelData }
                 }
             }
-            // The document rows at full width, and the search row as it stands
-            // once the match steppers have given way. Above the document
-            // threshold each of these fits beside the stage margins.
-            Row {
-                id: pdfSearchMeasure
-                visible: false
-                spacing: 8
-                Rectangle { width: 220; height: 28 }
-                Repeater {
-                    model: ["Find", "Previous match", "Next match", "Select text", "Copy selection"]
-                    PillButton { label: modelData }
-                }
-            }
-            TextMetrics {
-                id: pdfSearchHintMetrics
-                font.family: Theme.fontFamily
-                font.pixelSize: 11
-                text: "Find text"
-            }
-            // The page box fits its hint with room either side.
-            TextMetrics {
-                id: pdfPageHintMetrics
-                font.family: Theme.fontFamily
-                font.pixelSize: 11
-                text: "Page #"
-            }
-            Row {
-                id: pdfSearchCoreMeasure
-                visible: false
-                spacing: 8
-                Rectangle { width: 220; height: 28 }
-                Repeater {
-                    model: ["Find", "Select text", "Copy selection"]
-                    PillButton { label: modelData }
-                }
-            }
-            Row {
-                id: pdfPageMeasure
-                visible: false
-                spacing: 8
-                Repeater {
-                    model: ["Previous page", "Next page", "Fit page", "Fit width", "Copy page text"]
-                    PillButton { label: modelData }
-                }
-                Rectangle { width: root.pdfPageBoxWidth; height: 28 }
-            }
-            // The page row after the labels have shortened: the arrows and glyphs
-            // cost nothing, so this is what has to fit before the page box and
-            // Copy page text are dropped.
-            Row {
-                id: pdfPageGlyphMeasure
-                visible: false
-                spacing: 8
-                Repeater {
-                    model: ["←", "→", "⛶", "↔", "Copy page text"]
-                    PillButton { label: modelData }
-                }
-                Rectangle { width: root.pdfPageBoxWidth; height: 28 }
-                PillButton { label: "Page 1 of 2" }
-            }
-
             // A recording shows its thumbnail until the first decoded frame.
             Image {
                 id: videoPoster
@@ -1125,7 +1011,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 16
                 anchors.bottomMargin: 54
-                visible: !root.isVideo && !(root.isDocument && root.pdfFitWidth)
+                visible: !root.isVideo && !root.isDocument
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: contentWidth > width || contentHeight > height
@@ -1167,20 +1053,7 @@ Item {
                         height: stillViewport.sourceHeight * stillViewport.fittedScale
                                 * root.imageZoom
                         rotation: root.imageRotation
-                        visible: !root.isDocument && Settings.transparencyCheckerboard
-                    }
-
-                    // A document's page is paper, not a transparent surface:
-                    // without a sheet and an edge it would disappear into a
-                    // light theme. The checkerboard stays for everything else.
-                    Rectangle {
-                        objectName: "pdfPageSheet"
-                        anchors.centerIn: parent
-                        width: transparencyGrid.width
-                        height: transparencyGrid.height
-                        rotation: root.imageRotation
-                        visible: root.isDocument
-                        color: "white"
+                        visible: Settings.transparencyCheckerboard
                     }
 
                     Loader {
@@ -1197,23 +1070,9 @@ Item {
                             xScale: root.imageFlipHorizontal ? -1 : 1
                             yScale: root.imageFlipVertical ? -1 : 1
                         }
-                        sourceComponent: root.isDocument ? pdfStill
+                        sourceComponent: root.isDocument ? null
                                          : root.isAnimatedImage
                                          ? animatedStill : staticStill
-                    }
-
-                    // The fitted page covers the sheet above, so its edge goes on
-                    // top of it for the same reason the list's edge does.
-                    Rectangle {
-                        objectName: "pdfFittedPageEdge"
-                        anchors.centerIn: parent
-                        width: stillLoader.width
-                        height: stillLoader.height
-                        rotation: root.imageRotation
-                        visible: root.isDocument
-                        color: "transparent"
-                        border.width: 1
-                        border.color: root.shade(Theme.foreground, 0.45)
                     }
                 }
 
@@ -1270,15 +1129,20 @@ Item {
                 }
             }
 
-            // Continuous PDF: the pages scroll at the window width. Zoom and
-            // pan belong to the fit-page mode above.
+            // A PDF previews as its pages, one under the next at the stage's
+            // width, to scroll or drag through. Reading, finding and selecting
+            // text belong to the document viewer it opens in. Nothing sits over
+            // the pages: the file arrows have their own margins and the bar
+            // below has its own row.
             Item {
                 id: pdfScroll
                 objectName: "pdfScroll"
                 anchors.fill: parent
-                anchors.margins: 16
+                anchors.topMargin: 16
+                anchors.leftMargin: root.canNavigate ? 64 : 16
+                anchors.rightMargin: root.canNavigate ? 64 : 16
                 anchors.bottomMargin: 54
-                visible: root.isDocument && root.pdfFitWidth
+                visible: root.isDocument
 
                 ListView {
                     id: pdfList
@@ -1286,22 +1150,13 @@ Item {
                     anchors.fill: parent
                     clip: true
                     spacing: 10
+                    boundsBehavior: Flickable.StopAtBounds
                     model: PdfInfo.pageCount
-                    onMovementEnded: {
-                        // indexAt returns -1 in the gap between delegates, so
-                        // look past the spacing before giving up.
-                        let first = indexAt(contentX, contentY + 1)
-                        if (first < 0) {
-                            first = indexAt(contentX, contentY + spacing + 1)
-                        }
-                        if (first >= 0) {
-                            // Mark this as a scroll-originated change so the
-                            // page-changed handler does not snap the list back
-                            // to the page beginning.
-                            root.pdfScrollFromList = true
-                            root.pdfPage = first + 1
-                            root.pdfScrollFromList = false
-                        }
+                    // The page at the top of the view, for the bar's count.
+                    onContentYChanged: {
+                        let first = indexAt(contentX + width / 2, contentY + 1)
+                        if (first < 0) first = indexAt(contentX + width / 2, contentY + spacing + 1)
+                        if (first >= 0) root.pdfPage = first + 1
                     }
                     delegate: Item {
                         id: pageCell
@@ -1327,7 +1182,7 @@ Item {
                             id: pageImage
                             objectName: "pdfPageImage"
                             anchors.fill: parent
-                            source: root.visible && root.pdfFitWidth && root.path !== ""
+                            source: root.visible && root.isDocument && root.path !== ""
                                     ? "image://pdf/" + (pageCell.index + 1) + "~" + root.stamp
                                       + encodeURIComponent(root.path)
                                     : ""
@@ -1348,13 +1203,6 @@ Item {
                                                          ? "Could not display this PDF page"
                                                          : "PDF support needs Poppler"
                                 }
-                            }
-
-                            PdfTextSelection {
-                                objectName: "pdfSelectionScroll"
-                                anchors.fill: parent
-                                page: pageCell.index + 1
-                                selecting: root.pdfSelectMode
                             }
                         }
                         // The page covers the cell, so its edge is drawn over the
@@ -1466,47 +1314,6 @@ Item {
                         viewState: [root.imageRotation, root.imageFlipHorizontal,
                                     root.imageFlipVertical]
                         smooth: true
-                    }
-                }
-            }
-
-            Component {
-                id: pdfStill
-                Image {
-                    source: root.visible && root.isDocument && root.path !== ""
-                            ? "image://pdf/" + root.pdfPage + "~" + root.stamp
-                              + encodeURIComponent(root.path) : ""
-                    sourceSize: Qt.size(Math.max(800, Math.round(stage.width * Screen.devicePixelRatio)),
-                                        Math.max(800, Math.round(stage.height * Screen.devicePixelRatio)))
-                    asynchronous: true
-                    smooth: true
-                    mipmap: true
-                    fillMode: Image.Stretch
-                    onStatusChanged: {
-                        if (status === Image.Ready) {
-                            // The loaded page's own size, not sourceSize: that is
-                            // the request, which for this surface describes the
-                            // stage box, and a page fitted to that box's aspect
-                            // instead of its own would be distorted.
-                            root.imageSourceWidth = implicitWidth
-                            root.imageSourceHeight = implicitHeight
-                            root.stillReady = true
-                        } else if (status === Image.Error) {
-                            root.playbackError = PdfInfo.available
-                                                 ? "Could not display this PDF page"
-                                                 : "PDF support needs Poppler"
-                            root.stillReady = true
-                        }
-                    }
-
-                    // The fit-page surface, where the page can also be zoomed
-                    // and panned. The layer sits on the image, so a highlight
-                    // follows both without any of that being recomputed here.
-                    PdfTextSelection {
-                        objectName: "pdfSelectionStill"
-                        anchors.fill: parent
-                        page: root.pdfPage
-                        selecting: root.pdfSelectMode
                     }
                 }
             }
@@ -1778,7 +1585,6 @@ Item {
                 onClicked: root.requestNavigation(1)
             }
 
-            // A new result set jumps to its first page.
             Connections {
                 target: PdfInfo
                 function onChanged() {
@@ -1786,294 +1592,36 @@ Item {
                         root.pdfPage = PdfInfo.pageCount
                     }
                 }
-                function onMatchesChanged() {
-                    if (PdfInfo.matchCount > 0) {
-                        root.pdfMatchIndex = 0
-                        root.stillReady = false
-                        root.pdfPage = PdfInfo.matches[0]
-                    } else {
-                        root.pdfMatchIndex = 0
-                    }
-                    // Marked on the page even when it was already showing.
-                    PdfInfo.showMatches(root.pdfPage)
-                }
-                function onSearchFailed(message) {
-                    root.statusRequested(message)
-                }
-                function onTextCopied(page) {
-                    root.statusRequested("Copied page " + page + " text")
-                }
-                function onTextCopyFailed(message) {
-                    root.statusRequested(message)
-                }
-                function onSelectionCopied(words) {
-                    root.statusRequested("Copied " + words
-                                         + (words === 1 ? " selected word" : " selected words"))
-                }
-                function onSelectionFailed(message) {
-                    root.statusRequested(message)
-                }
             }
 
-            // Keep the continuous list on the current page.
-            Connections {
-                target: root
-                function onPdfPageChanged() {
-                    if (root.isDocument && root.pdfFitWidth && !root.pdfScrollFromList) {
-                        root.scrollPdfToPage(root.pdfPage)
-                    }
-                    // One page at a time is shown when it is fitted, so a
-                    // selection made on the page before would highlight nothing
-                    // while still being copied. The continuous view is
-                    // deliberately the other way: scrolling keeps it.
-                    if (root.isDocument && !root.pdfFitWidth) {
-                        PdfInfo.clearSelection()
-                    }
-                    // The query is marked on the page in view.
-                    if (root.isDocument) PdfInfo.showMatches(root.pdfPage)
-                }
-                function onPdfFitWidthChanged() {
-                    if (root.isDocument && root.pdfFitWidth) {
-                        root.scrollPdfToPage(root.pdfPage)
-                    }
-                }
-            }
-
-            // The find and page rows sit over the page, which is usually
-            // white: they get the same themed panel as the other controls
-            // over media, but opaque: the page's text under a see-through
-            // panel shows between the controls on a light theme.
-            Rectangle {
-                objectName: "pdfControlsPanel"
-                visible: pdfPageRow.visible
-                readonly property Item topRow: pdfSearchRow.visible ? pdfSearchRow : pdfPageRow
-                x: Math.min(topRow.x, pdfPageRow.x) - 8
-                y: topRow.y - 6
-                width: Math.max(topRow.width, pdfPageRow.width) + 16
-                height: pdfPageRow.y + pdfPageRow.height + 6 - y
-                radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
-                color: Qt.rgba(Theme.darkerBackground.r, Theme.darkerBackground.g,
-                               Theme.darkerBackground.b, 1)
-                border.width: 1
-                border.color: Qt.rgba(Theme.foreground.r, Theme.foreground.g,
-                                      Theme.foreground.b, 0.16)
-                // A press in a gap between controls stays off the page.
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.AllButtons
-                }
-            }
-
-            // PDF text search. Page navigation stays in the row below it.
+            // A PDF's bar, where a picture has its toolbar: where the preview
+            // is, and the document viewer the PDF is read in.
             Row {
-                id: pdfSearchRow
-                objectName: "pdfSearchRow"
+                id: documentControls
+                objectName: "pdfControls"
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 100
-                spacing: 8
-                visible: root.isDocument && PdfInfo.available && PdfInfo.textSearchAvailable
+                anchors.bottomMargin: 9
+                spacing: 12
+                visible: root.isDocument && !root.slideshowRunning
 
-                Rectangle {
-                    // Narrow, still as wide as its short hint and the padding.
-                    width: root.compactPdfSearch ? Math.max(110, Math.ceil(pdfSearchHintMetrics.advanceWidth) + 16) : 220
-                    height: 28
-                    radius: Theme.cornerRadius > 0 ? Math.min(4, Theme.cornerRadius) : 3
-                    color: root.shade(Theme.foreground, 0.06)
-                    border.width: 1
-                    border.color: pdfSearch.activeFocus ? root.shade(Theme.accent, 0.65)
-                                                        : root.shade(Theme.foreground, 0.16)
-
-                    TextInput {
-                        id: pdfSearch
-                        objectName: "pdfSearchInput"
-                        anchors.fill: parent
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        verticalAlignment: TextInput.AlignVCenter
-                        clip: true
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        color: Theme.foreground
-                        selectionColor: root.shade(Theme.accent, 0.5)
-                        selectedTextColor: Theme.brightForeground
-                        Keys.onReturnPressed: root.findInPdf()
-                        Keys.onEnterPressed: root.findInPdf()
-                    }
-                    Text {
-                        objectName: "pdfSearchHint"
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: 8
-                        anchors.rightMargin: 8
-                        visible: pdfSearch.text === ""
-                        // Short enough for the narrow field, never touching its edge.
-                        text: root.compactPdfSearch ? pdfSearchHintMetrics.text : "Find in document"
-                        elide: Text.ElideRight
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        color: Theme.mutedText
-                    }
-                }
-                PillButton {
-                    label: "Find"
-                    onClicked: root.findInPdf()
-                }
                 Text {
+                    objectName: "pdfPageLabel"
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: PdfInfo.matchCount > 0 && !root.pdfDropMatches
-                    text: (root.pdfMatchIndex + 1) + " / " + PdfInfo.matchCount
+                    visible: PdfInfo.pageCount > 0
+                    text: "Page " + root.pdfPage + " of " + PdfInfo.pageCount
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
-                    color: Theme.foreground
+                    color: Theme.mutedText
                 }
                 PillButton {
-                    visible: PdfInfo.matchCount > 0 && !root.pdfDropMatches
-                    label: "Previous match"
-                    onClicked: root.stepPdfMatch(-1)
-                }
-                PillButton {
-                    visible: PdfInfo.matchCount > 0 && !root.pdfDropMatches
-                    label: "Next match"
-                    onClicked: root.stepPdfMatch(1)
-                }
-
-                // The same text work the row above does, one page's words at a
-                // time. They live here rather than in the page row, which is
-                // already wider than the stage it is centred in.
-                PillButton {
-                    objectName: "pdfSelectText"
-                    label: "Select text"
-                    toolTip: "Drag over the page to pick words, then copy the selection"
-                    active: root.pdfSelectMode
-                    onClicked: {
-                        if (root.pdfSelectMode) {
-                            root.leaveTextSelection()
-                        } else {
-                            root.pdfSelectMode = true
-                            root.statusRequested("Drag over the page to select text")
-                        }
-                    }
-                }
-                PillButton {
-                    objectName: "pdfCopySelection"
-                    label: "Copy selection"
-                    toolTip: "Copy the selected words to the clipboard"
-                    // On a narrow stage the row has room for entering the mode
-                    // but not for this pill; Ctrl+C still copies the selection.
-                    visible: !root.compactPdfSearch
-                    // It stays in place and dims until there is something to
-                    // copy, so the row never shifts under the pointer.
-                    enabled: PdfInfo.hasSelection
-                    onClicked: PdfInfo.copySelection()
-                }
-            }
-
-            Row {
-                id: pdfPageRow
-                objectName: "pdfPageRow"
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 62
-                spacing: 8
-                visible: root.isDocument
-
-                PillButton {
-                    label: root.compactPdfPage ? "←" : "Previous page"
-                    toolTip: "Previous page"
-                    enabled: root.pdfPage > 1
-                    onClicked: if (root.pdfPage > 1) {
-                        root.stillReady = false
-                        root.pdfPage--
-                    }
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: PdfInfo.pageCount > 0
-                          ? "Page " + root.pdfPage + " of " + PdfInfo.pageCount
-                          : (PdfInfo.error !== "" ? PdfInfo.error : "Reading pages…")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                    color: Theme.foreground
-                }
-                PillButton {
-                    label: root.compactPdfPage ? "→" : "Next page"
-                    toolTip: "Next page"
-                    enabled: PdfInfo.pageCount > 0 && root.pdfPage < PdfInfo.pageCount
-                    onClicked: if (root.pdfPage < PdfInfo.pageCount) {
-                        root.stillReady = false
-                        root.pdfPage++
-                    }
-                }
-
-                PillButton {
-                    objectName: "pdfFitPage"
-                    label: root.compactPdfPage ? "⛶" : "Fit page"
-                    toolTip: "Fit page"
-                    active: !root.pdfFitWidth
-                    onClicked: root.pdfFitWidth = false
-                }
-                PillButton {
-                    objectName: "pdfFitWidth"
-                    label: root.compactPdfPage ? "↔" : "Fit width"
-                    toolTip: "Fit width"
-                    active: root.pdfFitWidth
-                    onClicked: root.pdfFitWidth = true
-                }
-
-                PillButton {
-                    objectName: "pdfCopyPageText"
-                    label: "Copy page text"
-                    toolTip: "Copy this page's text to the clipboard"
-                    // Only the smallest stages drop it: this action has no other
-                    // home, so it goes after every shortened label has been tried.
-                    visible: !root.narrowPdfPage
-                    enabled: PdfInfo.textSearchAvailable
-                    onClicked: PdfInfo.copyPageText(root.pdfPage)
-                }
-
-                // Jump straight to a page by number.
-                Rectangle {
-                    width: root.pdfPageBoxWidth
-                    height: 28
-                    visible: !root.narrowPdfPage
-                    anchors.verticalCenter: parent.verticalCenter
-                    radius: Theme.cornerRadius > 0 ? Math.min(4, Theme.cornerRadius) : 3
-                    color: root.shade(Theme.foreground, 0.06)
-                    border.width: 1
-                    border.color: pdfPageInput.activeFocus ? root.shade(Theme.accent, 0.65)
-                                                           : root.shade(Theme.foreground, 0.16)
-
-                    TextInput {
-                        id: pdfPageInput
-                        objectName: "pdfPageInput"
-                        anchors.fill: parent
-                        horizontalAlignment: TextInput.AlignHCenter
-                        verticalAlignment: TextInput.AlignVCenter
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        color: Theme.foreground
-                        inputMethodHints: Qt.ImhDigitsOnly
-                        validator: IntValidator { bottom: 1; top: Math.max(1, PdfInfo.pageCount) }
-                        onAccepted: {
-                            const value = parseInt(text)
-                            if (value >= 1 && value <= PdfInfo.pageCount) {
-                                root.stillReady = false
-                                root.pdfPage = value
-                            }
-                            text = ""
-                        }
-                    }
-                    Text {
-                        objectName: "pdfPageHint"
-                        anchors.centerIn: parent
-                        visible: pdfPageInput.text === ""
-                        text: pdfPageHintMetrics.text
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        color: Theme.mutedText
-                    }
+                    objectName: "pdfOpenInViewer"
+                    label: Actions.documentApp !== "" ? "Open in " + Actions.documentApp
+                                                      : "Open in document viewer"
+                    active: true
+                    toolTip: "Read, find and select text in your document viewer"
+                    shortcut: root.viewerShortcuts.primary ? root.viewerShortcuts.primary.label : ""
+                    onClicked: root.actionTriggered("open-document")
                 }
             }
 
@@ -2150,7 +1698,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 5
-                visible: !root.isVideo && !root.slideshowRunning
+                visible: !root.isVideo && !root.isDocument && !root.slideshowRunning
                 compact: stage.width < 470
                 flipControls: !root.isDocument && stage.width >= 600
                 actualControl: !root.isDocument
@@ -3360,7 +2908,7 @@ Item {
         anchors.fill: parent
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
         enabled: root.visible && root.canNavigate && !root.contextMenuOpen
-                 && !root.actionNavigationActive && !root.pdfSelectMode
+                 && !root.actionNavigationActive
         onClicked: function (mouse) {
             root.requestNavigation(mouse.button === Qt.BackButton ? -1 : 1)
         }
@@ -3396,7 +2944,6 @@ Item {
         if ((event.key === ShortcutCatalog.previewKeyCodes["Tab"] || event.key === ShortcutCatalog.previewKeyCodes["Backtab"]) && root.Window.window) root.Window.window.keyboardNavigation = true
         if (event.key === ShortcutCatalog.previewKeyCodes["Delete"] && (event.modifiers & Qt.ShiftModifier)
                 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
-            if (pdfSearch.activeFocus) return
             if (!event.isAutoRepeat && !root.contextMenuOpen) root.invokeAction("permanent-delete")
             event.accepted = true
             return
@@ -3436,17 +2983,9 @@ Item {
             event.accepted = true
             return
         }
-        // Ctrl+C copies the words picked on the page rather than the file.
-        if (root.isDocument && PdfInfo.hasSelection && event.key === ShortcutCatalog.previewKeyCodes["C"]
-                && (event.modifiers & Qt.ControlModifier)) {
-            PdfInfo.copySelection()
-            event.accepted = true
-            return
-        }
         if (event.key === ShortcutCatalog.previewKeyCodes["Escape"]) {
             // The window owns Escape through its own shortcut; this is the
-            // fallback for the paths that shortcut does not cover, and it
-            // leaves a text selection the same way.
+            // fallback for the paths that shortcut does not cover.
             root.dismiss()
             event.accepted = true
             return
@@ -3510,10 +3049,7 @@ Item {
         }
         if (root.isDocument && (event.key === ShortcutCatalog.previewKeyCodes["PageDown"] || event.key === ShortcutCatalog.previewKeyCodes["PageUp"])) {
             const next = root.pdfPage + (event.key === ShortcutCatalog.previewKeyCodes["PageDown"] ? 1 : -1)
-            if (next >= 1 && next <= PdfInfo.pageCount) {
-                root.stillReady = false
-                root.pdfPage = next
-            }
+            if (next >= 1 && next <= PdfInfo.pageCount) root.scrollPdfToPage(next)
             event.accepted = true
             return
         }

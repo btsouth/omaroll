@@ -1,4 +1,5 @@
 #include "app/MimeDefaults.h"
+#include "pdf/PdfApp.h"
 #include <QDir>
 #include <QFile>
 #include <QProcess>
@@ -469,11 +470,51 @@ QString MimeDefaults::summarize(bool unset, const QString &report, bool ok,
   return summary;
 }
 
+QString MimeDefaults::pdfRefusal() {
+  return QStringLiteral("Omaroll no longer opens PDFs from other apps. They open in your "
+                        "document viewer, and the library still lists and searches them.");
+}
+
+bool MimeDefaults::releasePdf() {
+  const QString type = QStringLiteral("application/pdf");
+  const QString done = QStringLiteral("pdf/released");
+  bool recorded = false;
+  {
+    const QSettings state(recordPath(), QSettings::IniFormat);
+    if (state.value(done).toBool())
+      return true;
+    recorded = !state.value(type).toString().isEmpty();
+  }
+  QString current;
+  if (!xdgMime({"query", "default", type}, &current))
+    return false;
+  if (current == desktop) {
+    if (!run(true, QStringLiteral("pdf")).ok)
+      return false;
+    // Nothing recorded to put back: the cache would answer with whichever
+    // app sorts first (often a browser), so name the document viewer.
+    QString now;
+    if (!recorded || !xdgMime({"query", "default", type}, &now) || now.isEmpty() ||
+        now == desktop) {
+      if (const auto handler = PdfApp::find(false))
+        xdgMime({"default", handler->id, type});
+    }
+  }
+  QSettings state(recordPath(), QSettings::IniFormat);
+  state.setValue(done, true);
+  state.sync();
+  return state.status() == QSettings::NoError;
+}
+
 MimeDefaults::Result MimeDefaults::run(bool unset, const QString &group) {
   const QString path =
       QStandardPaths::locate(QStandardPaths::GenericDataLocation,
                              QStringLiteral("applications/") + desktop);
-  const auto selected = types(path, group);
+  // PDFs left the desktop file in 1.21: an older --set-default pdf can still
+  // be undone, and Omaroll gives the type back on its own (releasePdf). The
+  // command line refuses to set it again.
+  const auto selected = group == u"pdf" ? QStringList{QStringLiteral("application/pdf")}
+                                        : types(path, group);
   if (selected.isEmpty())
     return {QStringLiteral("No matching installed desktop types (group: %1)")
                 .arg(group),

@@ -8,6 +8,7 @@
 #include "app/VideoPlayback.h"
 #include "edit/ClipboardText.h"
 #include "library/EmbeddedMetadata.h"
+#include "pdf/PdfApp.h"
 #include "sources/CameraRaw.h"
 #include "sources/CaptureScanner.h"
 #include "sources/FileVersion.h"
@@ -169,6 +170,47 @@ bool ActionLauncher::openWith(const QString& path) {
   });
   m_pendingOpenWith.insert(path);
   return request->start(path);
+}
+
+bool ActionLauncher::openDocuments(const QStringList& paths) {
+  QStringList present;
+  for (const QString& path : paths) {
+    if (QFileInfo(path).isFile()) present.append(path);
+  }
+  if (present.isEmpty()) {
+    emit failed(u"That file is no longer there"_s);
+    return false;
+  }
+  auto* watcher = new QFutureWatcher<std::optional<PdfApp::Handler>>(this);
+  connect(watcher, &QFutureWatcher<std::optional<PdfApp::Handler>>::finished, this,
+          [this, watcher, present] {
+            const auto handler = watcher->result();
+            watcher->deleteLater();
+            setDocumentApp(handler ? handler->name : QString());
+            if (!handler) {
+              emit failed(u"No app for PDFs is installed. Install Papers to read them"_s);
+            } else if (!PdfApp::launch(*handler, present, externalProcessEnvironment())) {
+              emit failed(u"Could not start %1"_s.arg(handler->name));
+            }
+          });
+  watcher->setFuture(QtConcurrent::run([] { return PdfApp::find(); }));
+  return true;
+}
+
+void ActionLauncher::refreshDocumentApp() {
+  auto* watcher = new QFutureWatcher<std::optional<PdfApp::Handler>>(this);
+  connect(watcher, &QFutureWatcher<std::optional<PdfApp::Handler>>::finished, this, [this, watcher] {
+    const auto handler = watcher->result();
+    watcher->deleteLater();
+    setDocumentApp(handler ? handler->name : QString());
+  });
+  watcher->setFuture(QtConcurrent::run([] { return PdfApp::find(); }));
+}
+
+void ActionLauncher::setDocumentApp(const QString& name) {
+  if (name == m_documentApp) return;
+  m_documentApp = name;
+  emit documentAppChanged();
 }
 
 void ActionLauncher::openFiles(const QStringList& paths) {

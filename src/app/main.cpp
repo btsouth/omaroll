@@ -27,6 +27,7 @@
 #include "edit/ImageEditor.h"
 #include "matte/MatteComposer.h"
 #include "matte/MatteProvider.h"
+#include "pdf/PdfApp.h"
 #include "pdf/PdfInspector.h"
 #include "pdf/PdfProvider.h"
 #include "search/DocumentTextIndex.h"
@@ -170,8 +171,10 @@ Usage:
 
 Pictures and videos open in the viewer, which steps through the rest of their
 folder in name order. Multiple files open as a selection in the supplied
-order. A folder, a PDF, or no argument at all opens the library. Use -- before
-filenames that begin with a dash. Press ? or F1 in any window for shortcuts.
+order. A PDF opens in the desktop's document viewer (Papers on Omarchy), or in
+the library when none is installed. A folder or no argument at all opens the
+library. Use -- before filenames that begin with a dash. Press ? or F1 in any
+window for shortcuts.
 
 Options:
   --library              Open files in the library instead of the viewer. The
@@ -180,11 +183,11 @@ Options:
   --start <time>         Start the request's first video at seconds, mm:ss or
                          hh:mm:ss (fractions allowed). Overrides saved resume.
   --set-default [group]  Use Omaroll for a group of file types: images,
-                         videos, pdf, or all (images and videos, the default).
+                         videos, or all (images and videos, the default).
                          Add --verbose to list every type.
   --unset-default [group]
                          Put back the apps --set-default replaced, for the
-                         same groups.
+                         same groups. pdf undoes an older --set-default pdf.
   --install-window-rules Add Omaroll's Hyprland rules to ~/.config/hypr: full
                          opacity for its windows and a floating viewer.
   --remove-window-rules  Take those rules out again.
@@ -523,6 +526,10 @@ int main(int argc, char* argv[]) {
     if (group.isEmpty()) group = "all";
     const int expected = rawArguments.contains(option) && !optionValue(rawArguments, option).isEmpty() ? 3 : 2;
     if (rawArguments.size() != expected) { QTextStream(stderr) << "Default operation accepts only one group\n"; return 2; }
+    if (!unset && group == u"pdf") {
+      QTextStream(stderr) << "omaroll: " << MimeDefaults::pdfRefusal() << Qt::endl;
+      return 2;
+    }
     MimeDefaults defaults;
     const QString report = defaults.apply(unset, group);
     QTextStream out(stdout);
@@ -670,17 +677,42 @@ int main(int argc, char* argv[]) {
     startMs = *parsed;
   }
   const bool demo = rendering || optionPresent(arguments, QStringLiteral("--demo"));
-  const OpenRequest request =
+  OpenRequest request =
       OpenRequest::fromPaths(demo ? QStringList() : positionalArguments(arguments));
   if (!request.error.isEmpty()) {
     QTextStream(stderr) << "omaroll: " << request.error << Qt::endl;
     notifyFailure(request.error);
     return 2;
   }
+  const bool preferLibrary = optionPresent(arguments, QStringLiteral("--library"));
+  // PDFs are read in the document viewer. Only without one, or when asked for
+  // with --library, do they open in the library's preview.
+  if (!rendering && !demo && !preferLibrary && request.folder.isEmpty()) {
+    QStringList documents;
+    QStringList entries;
+    for (const auto& path : request.files) {
+      if (CaptureScanner::isDocument(QFileInfo(path).suffix())) {
+        documents.append(path);
+        entries.append(request.entryPaths.value(path, path));
+      }
+    }
+    if (!documents.isEmpty()) {
+      const auto handler = PdfApp::find();
+      if (handler && PdfApp::launch(*handler, entries, externalProcessEnvironment())) {
+        for (const auto& path : documents) {
+          request.files.removeAll(path);
+          request.entryPaths.remove(path);
+        }
+        if (request.files.isEmpty()) {
+          if (!request.skipped.isEmpty()) QTextStream(stderr) << "omaroll: " << request.note() << Qt::endl;
+          return 0;
+        }
+      }
+    }
+  }
   QStringList requestedPaths;
   if (!request.folder.isEmpty()) requestedPaths = {request.folder};
   else for (const auto& path : request.files) requestedPaths.append(request.entryPaths.value(path, path));
-  const bool preferLibrary = optionPresent(arguments, QStringLiteral("--library"));
   // Pictures and videos from outside open in the viewer. Folders, documents,
   // a plain launch and an explicit --library open the library.
   const auto opensInViewer = [](const OpenRequest& opened, bool library) {
@@ -773,6 +805,12 @@ int main(int argc, char* argv[]) {
 
   ActionLauncher actions;
   ActionRegistry registry(&actions);
+  if (!rendering && !demo) {
+    // Which app reads PDFs, for the preview's button and the actions; and,
+    // once, PDFs given back to it if Omaroll was still their default.
+    actions.refreshDocumentApp();
+    QThreadPool::globalInstance()->start([] { MimeDefaults::releasePdf(); });
+  }
   ExternalEditors editors(&actions);
 
   // The viewers' copies of a turned or flipped picture. Shared, each viewer
