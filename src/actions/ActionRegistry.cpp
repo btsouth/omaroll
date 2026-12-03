@@ -95,10 +95,9 @@ bool omarchyShipsOmaview() {
 // system can install.
 ActionRegistry::Definition viewRow() {
   using Media = ActionRegistry::Media;
-  const QString viewer = firstInstalled({u"omaview"_s, u"imv"_s}) == u"omaview"_s ||
-                                 (QStandardPaths::findExecutable(u"imv"_s).isEmpty() && omarchyShipsOmaview())
-                             ? u"omaview"_s
-                             : u"imv"_s;
+  const bool omaview = !QStandardPaths::findExecutable(u"omaview"_s).isEmpty();
+  const bool imv = !QStandardPaths::findExecutable(u"imv"_s).isEmpty();
+  const QString viewer = omaview || (!imv && omarchyShipsOmaview()) ? u"omaview"_s : u"imv"_s;
   if (viewer == u"omaview"_s) {
     return {.id = u"view"_s,
             .label = u"Open in Media Viewer"_s,

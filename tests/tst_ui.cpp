@@ -8305,7 +8305,9 @@ private slots:
     if (m_settings->tagNames().isEmpty() && m_library->tagFilter().isEmpty()) {
       // The menu's list makes its rows after it shows, so wait for both.
       const auto row = [this](const char* name) {
-        return m_window->findChild<QQuickItem*>(QString::fromLatin1(name));
+        return find(m_window->contentItem(), [name](QQuickItem* candidate) {
+          return candidate->objectName() == QLatin1String(name);
+        });
       };
       QTRY_VERIFY(row("albumMenuNewAlbum") && row("albumMenuNewTag"));
       QQuickItem* albumRow = row("albumMenuNewAlbum");
