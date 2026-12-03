@@ -204,7 +204,7 @@ bool ActionLauncher::showInFolder(const QString& path) {
       const QDBusPendingReply<uint> reply = *completed;
       completed->deleteLater();
       if (reply.isError()) {
-        if (reply.error().type() == QDBusError::NameHasNoOwner) showItems();
+        if (reply.error().name() == u"org.freedesktop.DBus.Error.NameHasNoOwner"_s) showItems();
         else runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
         return;
       }
