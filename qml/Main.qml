@@ -2043,7 +2043,7 @@ ApplicationWindow {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: "Float the viewer, the way Omarchy floats its own Media Viewer?"
+                text: "Float the viewer and keep pictures fully opaque?"
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
                 color: Theme.mutedText

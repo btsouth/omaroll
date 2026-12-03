@@ -12,7 +12,7 @@ and **About** in Settings lists every missing tool with its `pacman` command.
 | Recording | Open in mpv | `mpv` |
 | Recording | Save current frame | `ffmpeg`, from the viewer position |
 | Image | Add background | native, no external app required |
-| Screenshot | Annotate | `$OMARCHY_SCREENSHOT_EDITOR`; Omasnap by default |
+| Screenshot | Annotate | Omasnap, or `$OMARCHY_SCREENSHOT_EDITOR` when you set it |
 | Image | Open in Omaframe | `omaframe`: annotation, borders, backgrounds and frames |
 | Screenshot | Extract and select text | `tesseract` |
 | Image | Convert · resize | `omarchy-transcode` |

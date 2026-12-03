@@ -15,18 +15,18 @@
   `omaroll --set-default pdf` is refused. If Omaroll was your PDF app, it gives
   PDFs back once, to the app it replaced or to Papers.
 - Omaroll is now the library beside Omarchy's own apps rather than a
-  replacement for its viewer. Omarchy's Media Viewer keeps opening pictures and
+  replacement for its viewer. Omarchy's own viewer keeps opening pictures and
   videos you double-click, and the empty library no longer offers Set as
   default viewer. `omaroll --set-default` and the switch in Settings stay for
   anyone who wants Omaroll's viewer there instead.
 - Annotate opens the picture in Omasnap, Omarchy's editor since it replaced
   Tensaku, and saves the result as a new PNG. Tensaku is still used where it
   is the only one installed.
-- View full size opens the picture in Omarchy's Media Viewer (Omaview), or in
-  imv on Omarchy releases before it.
-- Omaroll's Hyprland window rules only float the viewer now. Omarchy leaves
-  windows opaque unless you opt one in to transparency, so the rules no longer
-  force Omaroll's windows opaque over that choice.
+- View full size opens the picture in Omarchy's Media Viewer (Omaview, from
+  Omarchy 4.6), or in imv where Omaview is not installed.
+- Omaroll's Hyprland window rules drop the `default-opacity` tag Omarchy no
+  longer has. They still keep Omaroll's windows fully opaque, now that the
+  only thing fading every window is Omarchy's Glassy look.
 
 ### Fixed
 

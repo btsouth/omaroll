@@ -42,7 +42,7 @@ exits with status 2, with the reason on stderr and as a desktop notice.
 .TP
 .BR \-\-set\-default " [" \fIgroup\fR ]
 Open a group of file types with Omaroll from the file manager, instead of the
-desktop's own viewer (Omarchy's Media Viewer):
+desktop's own viewer:
 .BR images ,
 .BR videos ,
 or
@@ -93,7 +93,8 @@ leave it unchanged and say so, naming the file.
 .B \-\-install\-window\-rules
 Add Omaroll's Hyprland rules to
 .IR ~/.config/hypr ,
-which float the viewer, centred. Opacity is left to Omarchy. Needs Omarchy's Lua
+full opacity for its windows, even under Omarchy's Glassy look, and a
+floating viewer. Needs Omarchy's Lua
 Hyprland config. Settings has the same choice. A second viewer opened on the
 same workspace tiles with the first on purpose, so the two are not stacked.
 Each Omaroll does this for its own viewers. Normally one Omaroll holds them
@@ -170,8 +171,9 @@ omaroll \-\-render similar.png \-\-render\-view similar
 .SH ENVIRONMENT
 .TP
 .B OMARCHY_SCREENSHOT_EDITOR
-The annotation editor. Omasnap when unset, or Tensaku where Omasnap is not
-installed.
+The annotation editor, given the picture's path. Older Omarchy set it; Omaroll
+still honours it as its own override. Omasnap when unset, or Tensaku where
+Omasnap is not installed.
 .TP
 .BR OMASNAP_OCR_LANGS ", " OMARCHY_OCR_LANGS
 Tesseract languages for text in pictures, joined with +, read in that order as

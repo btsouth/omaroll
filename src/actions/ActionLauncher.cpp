@@ -18,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QSignalBlocker>
 #include <QDir>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -62,19 +63,19 @@ QString execProgram(const QString& exec) {
   return canonical.isEmpty() ? QString() : canonical;
 }
 
-// True when the generic org.freedesktop.FileManager1 service starts the same
-// program as the folder handler's |exec|, so asking that service to select a
-// file reaches the user's own file manager and no other.
-bool startsGenericFileManager(const QString& exec) {
+// The folder handler's program when the generic org.freedesktop.FileManager1
+// service starts that same program, as Folio's does; empty otherwise.
+QString genericFileManagerProgram(const QString& exec) {
   const QString program = execProgram(exec);
-  if (program.isEmpty()) return false;
+  if (program.isEmpty()) return {};
   const QString file = QStandardPaths::locate(
       QStandardPaths::GenericDataLocation, u"dbus-1/services/org.freedesktop.FileManager1.service"_s);
-  if (file.isEmpty()) return false;
+  if (file.isEmpty()) return {};
   QSettings service(file, QSettings::IniFormat);
   service.beginGroup(u"D-BUS Service"_s);
-  return service.value(u"Name"_s).toString() == u"org.freedesktop.FileManager1"_s &&
-         execProgram(service.value(u"Exec"_s).toString()) == program;
+  const bool same = service.value(u"Name"_s).toString() == u"org.freedesktop.FileManager1"_s &&
+                    execProgram(service.value(u"Exec"_s).toString()) == program;
+  return same ? program : QString();
 }
 
 } // namespace
@@ -151,6 +152,7 @@ bool ActionLauncher::showInFolder(const QString& path) {
     const QString desktopId = QString::fromUtf8(query->readAllStandardOutput().left(512)).trimmed();
     query->deleteLater();
     QString service;
+    QString expectedOwner;
     if (success && desktopId.endsWith(u".desktop"_s) && !desktopId.contains(QLatin1Char('/'))) {
       const QString entry = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
                                                    u"applications/"_s + desktopId);
@@ -159,10 +161,12 @@ bool ActionLauncher::showInFolder(const QString& path) {
         desktop.beginGroup(u"Desktop Entry"_s);
         if (desktop.value(u"DBusActivatable"_s, false).toBool()) {
           service = desktopId.chopped(8);
-        } else if (startsGenericFileManager(desktop.value(u"Exec"_s).toString())) {
+        } else if (const QString program = genericFileManagerProgram(desktop.value(u"Exec"_s).toString());
+                   !program.isEmpty()) {
           // Omarchy's Folio is not D-Bus activatable under its own name, but
           // it is the program the generic FileManager1 service starts.
           service = u"org.freedesktop.FileManager1"_s;
+          expectedOwner = program;
         }
       }
     }
@@ -170,16 +174,44 @@ bool ActionLauncher::showInFolder(const QString& path) {
       runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
       return;
     }
-    QDBusMessage message = QDBusMessage::createMethodCall(
-        service, u"/org/freedesktop/FileManager1"_s,
-        u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
-    message.setArguments({QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)}, QString()});
-    auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, 2000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, folder](QDBusPendingCallWatcher* completed) {
-      const QDBusPendingReply<> reply = *completed;
+    const auto showItems = [this, service, folder, path] {
+      QDBusMessage message = QDBusMessage::createMethodCall(
+          service, u"/org/freedesktop/FileManager1"_s,
+          u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
+      message.setArguments({QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)}, QString()});
+      auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, 2000), this);
+      connect(watcher, &QDBusPendingCallWatcher::finished, this,
+              [this, folder](QDBusPendingCallWatcher* completed) {
+        const QDBusPendingReply<> reply = *completed;
+        completed->deleteLater();
+        if (reply.isError()) runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
+      });
+    };
+    if (expectedOwner.isEmpty()) {
+      showItems();
+      return;
+    }
+    // Another file manager may already hold the generic name. Only the
+    // folder handler's own program gets the request; with no owner yet, the
+    // bus starts the service file's program, which is the handler's.
+    QDBusMessage owner = QDBusMessage::createMethodCall(
+        u"org.freedesktop.DBus"_s, u"/org/freedesktop/DBus"_s, u"org.freedesktop.DBus"_s,
+        u"GetConnectionUnixProcessID"_s);
+    owner.setArguments({service});
+    auto* ownerWatcher = new QDBusPendingCallWatcher(m_bus.asyncCall(owner, 2000), this);
+    connect(ownerWatcher, &QDBusPendingCallWatcher::finished, this,
+            [this, folder, expectedOwner, showItems](QDBusPendingCallWatcher* completed) {
+      const QDBusPendingReply<uint> reply = *completed;
       completed->deleteLater();
-      if (reply.isError()) runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
+      if (reply.isError()) {
+        if (reply.error().type() == QDBusError::NameHasNoOwner) showItems();
+        else runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
+        return;
+      }
+      const QString running =
+          QFileInfo(u"/proc/%1/exe"_s.arg(reply.value())).canonicalFilePath();
+      if (!running.isEmpty() && running == expectedOwner) showItems();
+      else runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
     });
   };
   connect(query, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {

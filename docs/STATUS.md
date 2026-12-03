@@ -115,4 +115,4 @@ PDFs are read in the document viewer (Papers on Omarchy) since the next
 release; Omaroll lists, previews and searches them. From the same release
 Omaroll presents itself as the library beside Omarchy's own apps: it no longer
 offers to become the default for pictures and videos, Annotate uses Omasnap
-and the full-size view uses Omaview.
+and the full-size view uses Omaview where it is installed.

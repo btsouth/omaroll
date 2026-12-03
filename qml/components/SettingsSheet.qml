@@ -94,7 +94,8 @@ Item {
 
     function actionLabel(action) {
         const labels = { "preview": "View in Omaroll", "omaframe": "Open in Omaframe",
-                         "corrections": "Crop, rotate, resize", "matte": "Add background", "view": "View full size",
+                         "corrections": "Crop, rotate, resize", "matte": "Add background",
+                         "view": Registry.labelFor("view"),
                          "edit": "Edit in Pinta", "trim": "Trim", "play": "Play" }
         return labels[action] + (action !== "preview" && !Registry.available(action)
                                 ? " (not installed)" : "")
@@ -1073,9 +1074,9 @@ Item {
                     detailObjectName: "settingsWindowRulesStatus"
                     detail: root.windowRulesMessage !== "" ? root.windowRulesMessage
                             : root.windowRulesState === "installed"
-                              ? "The viewer floats, centred."
-                              : "Float the viewer, centred, the way Omarchy floats its own Media Viewer. "
-                                + "Saved in ~/.config/hypr."
+                              ? "Omaroll's windows stay fully opaque and the viewer floats."
+                              : "Float the viewer, centred, and keep pictures fully opaque under "
+                                + "Omarchy's Glassy look. Saved in ~/.config/hypr."
 
                     PillButton {
                         id: windowRulesButton

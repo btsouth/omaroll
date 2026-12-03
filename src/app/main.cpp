@@ -191,8 +191,8 @@ Options:
   --unset-default [group]
                          Put back the apps --set-default replaced, for the
                          same groups. pdf undoes an older --set-default pdf.
-  --install-window-rules Add Omaroll's Hyprland rules to ~/.config/hypr, which
-                         float the viewer, centred.
+  --install-window-rules Add Omaroll's Hyprland rules to ~/.config/hypr: full
+                         opacity for its windows and a floating viewer.
   --remove-window-rules  Take those rules out again.
   --diagnostics          Print the versions, graphics and optional tools that a
                          bug report needs, and exit. No window opens.
@@ -550,7 +550,7 @@ int main(int argc, char* argv[]) {
         HyprlandSetup::rulesState(HyprlandSetup::defaultDirectory()) ==
             HyprlandSetup::RulesState::NotInstalled &&
         !AppSettings::windowRulesOfferDismissedOnDisk()) {
-      out << "To float the viewer: omaroll --install-window-rules" << Qt::endl;
+      out << "To float the viewer and keep it opaque: omaroll --install-window-rules" << Qt::endl;
     }
     if (!verbose && !defaults.succeeded()) {
       // The failed types, so a partial failure can be acted on.
@@ -783,6 +783,7 @@ int main(int argc, char* argv[]) {
     // Point every location resolver at the fictional tree. Setting the
     // environment is what makes this a genuine end-to-end run rather than a
     // special path through the model.
+    qputenv("OMASNAP_SCREENSHOT_DIR", layout.pictures.toUtf8());
     qputenv("OMARCHY_SCREENSHOT_DIR", layout.pictures.toUtf8());
     qputenv("OMARCHY_SCREENRECORD_DIR", layout.videos.toUtf8());
     qputenv("XDG_PICTURES_DIR", layout.pictures.toUtf8());

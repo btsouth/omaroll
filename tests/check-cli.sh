@@ -95,7 +95,7 @@ cmp -s "$scratch/hyprland.before" "$HOME/.config/hypr/hyprland.lua" || fail "hyp
 # --set-default offers the rules while they would help, and not once the offer
 # was turned down in the library, or after they were installed, even if they
 # were removed again. Each check is a real change, not an "already" no-op.
-offer='To float the viewer: omaroll --install-window-rules'
+offer='To float the viewer and keep it opaque: omaroll --install-window-rules'
 set_images() { "$omaroll" --unset-default images >/dev/null; "$omaroll" --set-default images; }
 settings=$XDG_CONFIG_HOME/omaroll/omaroll.ini
 # The install above ended the offer; start again from a fresh profile.

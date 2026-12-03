@@ -123,9 +123,11 @@ const QList<Tool>& tools() {
       {QStringLiteral("mpv"), QStringLiteral("Open in mpv"), QStringLiteral("mpv")},
       {QStringLiteral("omacut"), QStringLiteral("Trim recordings"), QStringLiteral("omacut")},
       {QStringLiteral("omasnap"), QStringLiteral("Annotate pictures"), QStringLiteral("omasnap")},
+      {QStringLiteral("tensaku"), QStringLiteral("Annotate pictures"), QStringLiteral("tensaku")},
       {QStringLiteral("omaframe"), QStringLiteral("Open in Omaframe"), QStringLiteral("omaframe")},
       {QStringLiteral("pinta"), QStringLiteral("Edit images"), QStringLiteral("pinta")},
       {QStringLiteral("omaview"), QStringLiteral("Open in Media Viewer"), QStringLiteral("omaview")},
+      {QStringLiteral("imv"), QStringLiteral("View pictures full size"), QStringLiteral("imv")},
       {QStringLiteral("papers"), QStringLiteral("Read PDF documents"), QStringLiteral("papers")},
       {QStringLiteral("lp"), QStringLiteral("Print"), QStringLiteral("cups")},
       {QStringLiteral("localsend"), QStringLiteral("Send with LocalSend"), QStringLiteral("localsend")},
@@ -156,6 +158,27 @@ QVariantList missing(const Sources& sources) {
                                   QStringLiteral("gimp")};
   bool anyRawEditor = false;
   for (const QString& editor : rawEditors) anyRawEditor |= present.contains(editor);
+  // Annotate and the full-size view each take whichever of two tools is
+  // there. With neither, suggest the one this system can install: Omasnap,
+  // and Omaview where Omarchy ships it (4.6 on), imv elsewhere.
+  const QString omarchyRoot = sources.omarchyPath.isEmpty() ? sources.omarchyInstalled : sources.omarchyPath;
+  QFile omarchyDefaults(omarchyRoot + QStringLiteral("/default/applications/mimeapps.list"));
+  const bool omarchyShipsOmaview = omarchyDefaults.open(QIODevice::ReadOnly) &&
+                                   omarchyDefaults.read(256 * 1024).contains("omaview.desktop");
+  const QList<QStringList> alternatives = {
+      {QStringLiteral("omasnap"), QStringLiteral("tensaku")},
+      omarchyShipsOmaview ? QStringList{QStringLiteral("omaview"), QStringLiteral("imv")}
+                          : QStringList{QStringLiteral("imv"), QStringLiteral("omaview")}};
+  const auto coveredByAlternative = [&](const QString& program) {
+    for (const QStringList& group : alternatives) {
+      if (!group.contains(program)) continue;
+      for (const QString& other : group) {
+        if (present.contains(other)) return true;
+      }
+      return program != group.first();
+    }
+    return false;
+  };
 
   // The OCR languages Omaroll asks tesseract for, and the ones it has data
   // for. Tesseract installs with any one language, which need not be the one
@@ -204,6 +227,7 @@ QVariantList missing(const Sources& sources) {
   for (const Tool& tool : tools()) {
     if (present.contains(tool.program) || tool.package == u"omarchy") continue;
     if (rawEditors.contains(tool.program) && (anyRawEditor || tool.program != u"darktable")) continue;
+    if (coveredByAlternative(tool.program)) continue;
     // Tesseract comes with the data for the languages it will be asked for.
     const QString package = tool.program == u"tesseract"
                                 ? (QStringList{QStringLiteral("tesseract")} + allDataPackages).join(u' ')

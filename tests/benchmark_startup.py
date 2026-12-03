@@ -51,7 +51,7 @@ def sample(binary, fixture, mode, file_count=100, library=None, clip=None):
         env = dict(os.environ)
         for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
             env[name] = str(scratch / name)
-        for name in ("XDG_PICTURES_DIR", "OMARCHY_SCREENSHOT_DIR"):
+        for name in ("XDG_PICTURES_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR"):
             env[name] = str(pictures)
         for name in ("XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR", "OMARCHY_SCREENRECORD_DIR"):
             env[name] = str(scratch / "empty")

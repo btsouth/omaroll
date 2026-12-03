@@ -56,7 +56,7 @@ def sample(binary, clip, gpu, settle, window):
         env = dict(os.environ)
         for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
             env[name] = str(scratch / name)
-        for name in ("XDG_PICTURES_DIR", "OMARCHY_SCREENSHOT_DIR", "XDG_VIDEOS_DIR",
+        for name in ("XDG_PICTURES_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "XDG_VIDEOS_DIR",
                      "XDG_DOWNLOAD_DIR", "OMARCHY_SCREENRECORD_DIR"):
             env[name] = str(empty)
         env.update(QT_QPA_PLATFORMTHEME="", QT_QUICK_BACKEND="rhi", QSG_RHI_BACKEND="opengl",

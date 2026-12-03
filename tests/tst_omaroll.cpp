@@ -509,7 +509,7 @@ public:
     qputenv("XDG_CACHE_HOME", m_dir.filePath(QStringLiteral("cache")).toUtf8());
     qputenv("OMAROLL_METADATA_LOG", file(QStringLiteral("probe.log")).toUtf8());
     for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR",
-                             "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"}) {
+                             "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"}) {
       qputenv(name, media().toUtf8());
     }
   }
@@ -551,7 +551,7 @@ public:
 private:
   static constexpr const char* kNames[] = {
       "PATH", "XDG_CACHE_HOME", "OMAROLL_METADATA_LOG", "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR",
-      "XDG_DOWNLOAD_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"};
+      "XDG_DOWNLOAD_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"};
   QTemporaryDir m_dir;
   QList<QByteArray> m_saved;
 };
@@ -2217,6 +2217,38 @@ private slots:
     QVERIFY(!packages.contains(QStringLiteral("darktable")));
     QVERIFY(!packages.contains(QStringLiteral("omarchy")));
     QCOMPARE(packages.removeDuplicates(), 0);
+    // One suggestion each for Annotate and the full-size view, and none once
+    // either tool of a pair is there.
+    QVERIFY(packages.contains(QStringLiteral("omasnap")));
+    QVERIFY(!packages.contains(QStringLiteral("tensaku")));
+    {
+      QTemporaryDir omarchy;
+      QVERIFY(omarchy.isValid());
+      Diagnostics::Sources viewers = sources;
+      viewers.omarchyPath = omarchy.path();
+      const auto suggested = [&] {
+        QStringList names;
+        for (const QVariant& row : Diagnostics::missing(viewers)) {
+          names << row.toMap().value(QStringLiteral("package")).toString();
+        }
+        return names;
+      };
+      QVERIFY(suggested().contains(QStringLiteral("imv")));
+      QVERIFY(!suggested().contains(QStringLiteral("omaview")));
+      QVERIFY(QDir().mkpath(omarchy.filePath(QStringLiteral("default/applications"))));
+      QFile defaults(omarchy.filePath(QStringLiteral("default/applications/mimeapps.list")));
+      QVERIFY(defaults.open(QIODevice::WriteOnly));
+      defaults.write("[Default Applications]\nimage/png=omaview.desktop\n");
+      defaults.close();
+      QVERIFY(suggested().contains(QStringLiteral("omaview")));
+      QVERIFY(!suggested().contains(QStringLiteral("imv")));
+      const QStringList withOld = installed + QStringList{QStringLiteral("imv"), QStringLiteral("tensaku")};
+      viewers.hasProgram = [&](const QString& program) { return withOld.contains(program); };
+      for (const QString& name : {QStringLiteral("omaview"), QStringLiteral("imv"), QStringLiteral("omasnap"),
+                                  QStringLiteral("tensaku")}) {
+        QVERIFY2(!suggested().contains(name), qPrintable(name));
+      }
+    }
 
     // Tesseract without the language data Omaroll asks it for names the
     // package that has it.
@@ -2547,9 +2579,11 @@ private slots:
     write(config, original);
     QCOMPARE(HyprlandSetup::rulesState(hypr), HyprlandSetup::RulesState::NotInstalled);
     const QByteArray bundled = HyprlandSetup::bundledRules();
-    // Opacity is Omarchy's to decide: windows are opaque unless opted in.
+    // Pictures stay opaque under Omarchy's Glassy look, and the opt-out tag
+    // Omarchy no longer has is gone.
+    QVERIFY(bundled.contains("opacity = \"1 1\""));
     QVERIFY(bundled.contains("float = true"));
-    QVERIFY(!bundled.contains("opacity ="));
+    QVERIFY(!bundled.contains("default-opacity"));
 
     auto result = HyprlandSetup::installRules(hypr);
     QVERIFY2(result.ok, qPrintable(result.message));
@@ -2844,7 +2878,7 @@ private slots:
                            "local count = 0\n"
                            "o = { window = function() count = count + 1 end }\n" +
                            require + "\nassert(count == tonumber(os.getenv('FILE')))\n";
-    QVERIFY(runLua(run, QStringLiteral("2")));
+    QVERIFY(runLua(run, QStringLiteral("3")));
     QVERIFY(QFile::remove(rules));
     QVERIFY(runLua(run, QStringLiteral("0")));
     // The check itself fails when the count is wrong.
@@ -3859,7 +3893,7 @@ private slots:
                          m_scratch.filePath(QStringLiteral("config")));
     });
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.filePath("config"));
-    const QList<QByteArray> names{"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    const QList<QByteArray> names{"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                                  "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR"};
     const QStringList leaves{"Shots", "Recordings", "Pictures", "Videos", "Downloads"};
     QList<QByteArray> previous;
@@ -7287,7 +7321,7 @@ private slots:
   void marksFollowAnExternalMoveThroughAScan() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -8146,7 +8180,7 @@ private slots:
     for (const QString& name : {QStringLiteral("HOME"), QStringLiteral("XDG_CONFIG_HOME"),
                                 QStringLiteral("XDG_DATA_HOME"), QStringLiteral("XDG_CACHE_HOME"),
                                 QStringLiteral("XDG_PICTURES_DIR"), QStringLiteral("XDG_VIDEOS_DIR"),
-                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
+                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMASNAP_SCREENSHOT_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
                                 QStringLiteral("OMARCHY_SCREENRECORD_DIR")})
       environment.insert(name, dir.path());
     environment.insert(QStringLiteral("WAYLAND_DISPLAY"), QFileInfo(dir.path()).fileName());
@@ -8218,7 +8252,7 @@ private slots:
     for (const QString& name : {QStringLiteral("HOME"), QStringLiteral("XDG_CONFIG_HOME"),
                                 QStringLiteral("XDG_DATA_HOME"), QStringLiteral("XDG_CACHE_HOME"),
                                 QStringLiteral("XDG_PICTURES_DIR"), QStringLiteral("XDG_VIDEOS_DIR"),
-                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
+                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMASNAP_SCREENSHOT_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
                                 QStringLiteral("OMARCHY_SCREENRECORD_DIR")})
       environment.insert(name, dir.path());
     environment.insert(QStringLiteral("WAYLAND_DISPLAY"), QFileInfo(dir.path()).fileName());
@@ -8282,7 +8316,7 @@ private slots:
                                 QStringLiteral("XDG_DATA_HOME"), QStringLiteral("XDG_CACHE_HOME"),
                                 QStringLiteral("XDG_DATA_DIRS"), QStringLiteral("XDG_CONFIG_DIRS"),
                                 QStringLiteral("XDG_PICTURES_DIR"), QStringLiteral("XDG_VIDEOS_DIR"),
-                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
+                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMASNAP_SCREENSHOT_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
                                 QStringLiteral("OMARCHY_SCREENRECORD_DIR")})
       environment.insert(name, dir.path());
     environment.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QString());
@@ -8590,7 +8624,7 @@ private slots:
     QLocale::setDefault(QLocale(localeName));
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    for (const char* variable : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* variable : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                                  "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR"}) {
       QVERIFY(qputenv(variable, dir.path().toUtf8()));
     }
@@ -8913,7 +8947,7 @@ private slots:
                                      QFileDevice::ExeOwner));
     QVERIFY(qputenv("PATH", dir.path().toUtf8()));
     QVERIFY(qputenv("OMAROLL_OCR_TEST_LOG", logPath.toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9063,7 +9097,7 @@ private slots:
     QVERIFY(qputenv("PATH", dir.path().toUtf8() + ':' + previousPath));
     QVERIFY(qputenv("OMAROLL_OCR_SPARSE_LOG", logPath.toUtf8()));
     QVERIFY(qputenv("XDG_CACHE_HOME", dir.filePath(QStringLiteral("cache")).toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9164,7 +9198,7 @@ private slots:
     QVERIFY(qputenv("PATH", dir.path().toUtf8()));
     QVERIFY(qputenv("OMAROLL_OCR_CANCEL_LOG", logPath.toUtf8()));
     QVERIFY(qputenv("XDG_CACHE_HOME", dir.filePath(QStringLiteral("cache")).toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9234,7 +9268,7 @@ private slots:
                                      QFileDevice::ExeOwner));
     QVERIFY(qputenv("PATH", dir.path().toUtf8() + ':' + previousPath));
     QVERIFY(qputenv("OMAROLL_OCR_REVIEW_LOG", logPath.toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9360,7 +9394,7 @@ private slots:
                                 QFileDevice::ExeOwner));
     QVERIFY(qputenv("PATH", dir.path().toUtf8() + ':' + previousPath));
     QVERIFY(qputenv("OMAROLL_QR_TEST_LOG", logPath.toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9442,7 +9476,7 @@ private slots:
 
     QMap<QByteArray, QByteArray> previousEnvironment;
     for (const char* name : {"PATH", "OMAROLL_QR_TEST_FIFO", "OMAROLL_QR_TEST_PID",
-                             "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+                             "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       previousEnvironment.insert(name, qgetenv(name));
     }
@@ -9475,7 +9509,7 @@ private slots:
     QVERIFY(qputenv("PATH", dir.path().toUtf8() + ':' + previousEnvironment.value("PATH")));
     QVERIFY(qputenv("OMAROLL_QR_TEST_FIFO", fifoPath.toUtf8()));
     QVERIFY(qputenv("OMAROLL_QR_TEST_PID", pidPath.toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9664,7 +9698,7 @@ private slots:
   void sectionRowsChangeLocallyAndGiveExactOffsets() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9814,7 +9848,7 @@ private slots:
   void lateCaptureDatesKeepTheDateSortTrue() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -9896,7 +9930,7 @@ private slots:
   void dateSectionsFollowTheSortedDaysAndMonths() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -10127,7 +10161,7 @@ private slots:
   void visuallySimilarPicturesAreSuggestedWithoutGroupingDifferentColour() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -10186,7 +10220,7 @@ private slots:
   void reviewSetsAreSectionedAndNeverShowASetOfOne() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -10737,7 +10771,7 @@ private slots:
                              : qputenv("XDG_CACHE_HOME", previousCache);
     });
     QVERIFY(qputenv("XDG_CACHE_HOME", cache.path().toUtf8()));
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -11512,7 +11546,7 @@ private slots:
                                    QFileDevice::ExeOwner));
     QVERIFY(qputenv("PATH", dir.path().toUtf8()));
     QVERIFY(qputenv("OMAROLL_DATE_TEST_LOG", logPath.toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -11676,7 +11710,7 @@ private slots:
     QVERIFY(qputenv("PATH", dir.path().toUtf8()));
     QVERIFY(qputenv("OMAROLL_DATE_BATCH_LOG", logPath.toUtf8()));
     QVERIFY(qputenv("XDG_CACHE_HOME", dir.filePath(QStringLiteral("cache")).toUtf8()));
-    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMARCHY_SCREENSHOT_DIR",
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
                              "OMARCHY_SCREENRECORD_DIR"}) {
       QVERIFY(qputenv(name, dir.path().toUtf8()));
     }
@@ -12844,13 +12878,33 @@ private slots:
     const QByteArray previousPath = qgetenv("PATH");
     const bool editorWasSet = qEnvironmentVariableIsSet("OMARCHY_SCREENSHOT_EDITOR");
     const QByteArray previousEditor = qgetenv("OMARCHY_SCREENSHOT_EDITOR");
+    const QByteArray previousOmarchy = qgetenv("OMARCHY_PATH");
     const auto restoreEnvironment = qScopeGuard([&] {
       qputenv("PATH", previousPath);
       if (editorWasSet) qputenv("OMARCHY_SCREENSHOT_EDITOR", previousEditor);
       else qunsetenv("OMARCHY_SCREENSHOT_EDITOR");
+      previousOmarchy.isNull() ? qunsetenv("OMARCHY_PATH") : qputenv("OMARCHY_PATH", previousOmarchy);
     });
     qunsetenv("OMARCHY_SCREENSHOT_EDITOR");
     QVERIFY(qputenv("PATH", dir.path().toUtf8()));
+    // An Omarchy without Omaview (4.5, or plain Arch) names imv when neither
+    // viewer is there; one that ships it names Omaview.
+    QVERIFY(qputenv("OMARCHY_PATH", dir.filePath(QStringLiteral("omarchy")).toUtf8()));
+    {
+      ActionLauncher launcher;
+      ActionRegistry registry(&launcher);
+      QSignalSpy failed(&launcher, &ActionLauncher::failed);
+      QVERIFY(!registry.run(QStringLiteral("view"), dir.filePath(QStringLiteral("x.png"))));
+      QCOMPARE(failed.size(), 1);
+      QVERIFY2(failed.first().first().toString().contains(QStringLiteral("imv")),
+               qPrintable(failed.first().first().toString()));
+    }
+    QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("omarchy/default/applications"))));
+    {
+      QFile defaults(dir.filePath(QStringLiteral("omarchy/default/applications/mimeapps.list")));
+      QVERIFY(defaults.open(QIODevice::WriteOnly));
+      defaults.write("[Default Applications]\nimage/png=omaview.desktop\n");
+    }
 
     const auto install = [&dir](const QString& name) {
       QFile tool(dir.filePath(name));
@@ -12904,6 +12958,7 @@ private slots:
       QVERIFY(registry.run(QStringLiteral("view"), source));
       QTRY_COMPARE(recorded(QStringLiteral("imv")), source.toUtf8() + '\n');
       QCOMPARE(labelOf(registry, QStringLiteral("view"), source), QStringLiteral("View full size"));
+      QCOMPARE(registry.labelFor(QStringLiteral("view")), QStringLiteral("View full size"));
     }
 
     QVERIFY(install(QStringLiteral("omasnap")));
@@ -12916,6 +12971,15 @@ private slots:
       QVERIFY(registry.run(QStringLiteral("view"), source));
       QTRY_COMPARE(recorded(QStringLiteral("omaview")), "open\n" + source.toUtf8() + '\n');
       QCOMPARE(labelOf(registry, QStringLiteral("view"), source), QStringLiteral("Open in Media Viewer"));
+    }
+    // An editor the user set still wins over Omasnap.
+    QVERIFY(install(QStringLiteral("my-editor")));
+    QVERIFY(qputenv("OMARCHY_SCREENSHOT_EDITOR", "my-editor"));
+    {
+      ActionLauncher launcher;
+      ActionRegistry registry(&launcher);
+      QVERIFY(registry.run(QStringLiteral("annotate"), source));
+      QTRY_COMPARE(recorded(QStringLiteral("my-editor")), source.toUtf8() + '\n');
     }
     QCOMPARE(fileHash(source), before);
   }
@@ -12998,7 +13062,7 @@ private slots:
                             : qputenv(it.key().constData(), it.value());
       }
     });
-    for (const char* name : {"OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
+    for (const char* name : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                              "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR"}) {
       environment.insert(name, qgetenv(name));
       QVERIFY(qputenv(name, dir.filePath(QStringLiteral("automatic")).toUtf8()));

@@ -1,8 +1,8 @@
 # Roadmap
 
 Omaroll is the photo, video and screenshot library for Omarchy. It sits beside
-Omarchy's own apps rather than replacing them: the Media Viewer (Omaview) opens
-a file you double-click and Papers reads PDFs, while Omaroll finds files again,
+Omarchy's own apps rather than replacing them: Omarchy's viewer (Omaview from
+4.6, imv before) opens a file you double-click and its document viewer reads PDFs, while Omaroll finds files again,
 organizes them, makes a quick correction and shares the result. Its own viewer
 serves the library. Discovery stays read-only and core use stays offline.
 

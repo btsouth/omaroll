@@ -82,10 +82,20 @@ ActionRegistry::Definition annotateRow() {
           .raws = false};
 }
 
+// Whether this Omarchy ships Omaview (4.6 on), so a missing viewer names the
+// package this system can install.
+bool omarchyShipsOmaview() {
+  const QString root = qEnvironmentVariable("OMARCHY_PATH", u"/usr/share/omarchy"_s);
+  QFile defaults(root + u"/default/applications/mimeapps.list"_s);
+  return defaults.open(QIODevice::ReadOnly) && defaults.read(256 * 1024).contains("omaview.desktop");
+}
+
 // Omarchy's own viewer at full size: Omaview since Omarchy 4.6, imv before.
 ActionRegistry::Definition viewRow() {
   using Media = ActionRegistry::Media;
-  if (firstInstalled({u"omaview"_s, u"imv"_s}) == u"omaview"_s) {
+  const QString viewer = omarchyShipsOmaview() ? firstInstalled({u"omaview"_s, u"imv"_s})
+                                               : firstInstalled({u"imv"_s, u"omaview"_s});
+  if (viewer == u"omaview"_s) {
     return {.id = u"view"_s,
             .label = u"Open in Media Viewer"_s,
             .program = u"omaview"_s,
@@ -254,8 +264,8 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
        .label = u"Find similar pictures"_s,
        .media = Still},
 
-      // A user who set their own editor gets it with the bare path, as
-      // Omarchy's screenshot command would hand it over; otherwise Omasnap.
+      // OMARCHY_SCREENSHOT_EDITOR, which older Omarchy set and Omaroll still
+      // honours as its own override, gets the bare path; otherwise Omasnap.
       annotateRow(),
 
       // Omaframe accepts an existing image and opens the same annotation,
@@ -613,6 +623,11 @@ bool ActionRegistry::available(const QString& id) const {
 QString ActionRegistry::shortcutFor(const QString& id) const {
   const Definition* definition = find(id);
   return definition ? definition->shortcut : QString();
+}
+
+QString ActionRegistry::labelFor(const QString& id) const {
+  const Definition* definition = find(id);
+  return definition ? definition->label : QString();
 }
 
 bool ActionRegistry::run(const QString& id, const QString& path) {

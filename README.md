@@ -12,9 +12,10 @@
 Omaroll gathers the pictures, videos, screenshots, recordings and PDFs already
 on your disk into one library that follows your theme, with albums, tags,
 ratings and search, even for the text inside pictures. Your files stay where
-they are. Omarchy's own apps keep opening a file you double-click: the Media
-Viewer for pictures and video, Papers for PDFs. Omaroll is where you find it
-again, and Enter on anything in the library shows it in Omaroll's own viewer.
+they are. Omarchy's own apps keep opening a file you double-click (from
+Omarchy 4.6, the Media Viewer for pictures and video and Papers for PDFs).
+Omaroll is where you find it again, and Enter on anything in the library shows
+it in Omaroll's own viewer.
 
 Everything works locally, without accounts or telemetry.
 
@@ -39,8 +40,8 @@ Everything works locally, without accounts or telemetry.
 3. Press `?` or `F1` in the library or the viewer for its shortcuts. Close any
    open sheet or menu first.
 4. Optional: Omaroll's viewer tiles like any other window. To float it,
-   centred, the way Omarchy floats its own Media Viewer, add Omaroll's Hyprland
-   rules. `omaroll --remove-window-rules` takes them out, and Settings has the
+   centred, the way Omarchy floats its own viewer, and keep pictures fully
+   opaque under Omarchy's Glassy look, add Omaroll's Hyprland rules. `omaroll --remove-window-rules` takes them out, and Settings has the
    same switch.
 
    ```bash
@@ -48,7 +49,7 @@ Everything works locally, without accounts or telemetry.
    ```
 
 5. Optional: to open pictures and videos from the file manager in Omaroll
-   instead of Omarchy's Media Viewer, see [Open files](#open-files).
+   instead of Omarchy's own viewer, see [Open files](#open-files).
 
 | | Library | Quick viewer |
 |---|---|---|
@@ -117,7 +118,8 @@ gh attestation verify omaroll-1.20.1-1-x86_64.pkg.tar.zst --repo btsouth/omaroll
 ## Open files
 
 Omaroll doesn't change which app opens a file you double-click. On Omarchy
-that stays its Media Viewer for pictures and video and Papers for PDFs, and
+that stays its own viewer for pictures and video (the Media Viewer from
+Omarchy 4.6, imv and mpv before) and your document viewer for PDFs, and
 folders keep opening in your file manager. Omaroll is in the file manager's
 **Open With** list for pictures and videos either way.
 
@@ -393,11 +395,11 @@ Documents: PDF. Thumbnails, previews, and page counts use Poppler locally.
 ## Theme and window rules
 
 Omaroll paints its own translucent chrome from your theme and draws every
-thumbnail fully opaque on top. Omarchy leaves windows opaque unless you opt
-one in to transparency, so Omaroll's rules leave that alone. They float the
-viewer, centred, the way Omarchy floats its own Media Viewer; the viewer then
-opens at most of the screen's size, and the library keeps its tile. To add
-them:
+thumbnail fully opaque on top. Omaroll's rules keep its windows fully opaque
+when Omarchy's Glassy look fades every other window, which would wash out the
+pictures. They also float the viewer, centred, the way Omarchy floats its own
+viewer; the viewer then opens at most of the screen's size, and the library
+keeps its tile. To add them:
 
 ```bash
 omaroll --install-window-rules
