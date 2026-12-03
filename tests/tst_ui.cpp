@@ -8303,8 +8303,13 @@ private slots:
     QTRY_VERIFY(menu->property("visible").toBool());
     // With no tags the hidden separator leaves no gap between the rows.
     if (m_settings->tagNames().isEmpty() && m_library->tagFilter().isEmpty()) {
-      QQuickItem* albumRow = item("albumMenuNewAlbum");
-      QQuickItem* tagRow = item("albumMenuNewTag");
+      // The menu's list makes its rows after it shows, so wait for both.
+      const auto row = [this](const char* name) {
+        return m_window->findChild<QQuickItem*>(QString::fromLatin1(name));
+      };
+      QTRY_VERIFY(row("albumMenuNewAlbum") && row("albumMenuNewTag"));
+      QQuickItem* albumRow = row("albumMenuNewAlbum");
+      QQuickItem* tagRow = row("albumMenuNewTag");
       QTRY_COMPARE(tagRow->mapToScene(QPointF()).y(),
                    albumRow->mapToScene(QPointF(0, albumRow->height())).y());
     }

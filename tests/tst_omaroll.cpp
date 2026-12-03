@@ -3940,6 +3940,7 @@ private slots:
 
     // Stock Omarchy writes captures into the broader media roots. A saved
     // additional folder pointing at that same root must not override its label.
+    QVERIFY(qputenv("OMASNAP_SCREENSHOT_DIR", dir.filePath("Pictures").toUtf8()));
     QVERIFY(qputenv("OMARCHY_SCREENSHOT_DIR", dir.filePath("Pictures").toUtf8()));
     QVERIFY(qputenv("OMARCHY_SCREENRECORD_DIR", dir.filePath("Videos").toUtf8()));
     QVERIFY(settings.addLibraryFolder(QUrl::fromLocalFile(dir.filePath("Pictures"))));
