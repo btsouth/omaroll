@@ -172,9 +172,9 @@ Usage:
 Pictures and videos open in the viewer, which steps through the rest of their
 folder in name order. Multiple files open as a selection in the supplied
 order. A PDF opens in the desktop's document viewer (Papers on Omarchy), or in
-the library when none is installed. A folder or no argument at all opens the
-library. Use -- before filenames that begin with a dash. Press ? or F1 in any
-window for shortcuts.
+the library when none is installed or it cannot be started. A folder or no
+argument at all opens the library. Use -- before filenames that begin with a
+dash. Press ? or F1 in any window for shortcuts.
 
 Options:
   --library              Open files in the library instead of the viewer. The
@@ -691,9 +691,13 @@ int main(int argc, char* argv[]) {
     QStringList documents;
     QStringList entries;
     for (const auto& path : request.files) {
-      if (CaptureScanner::isDocument(QFileInfo(path).suffix())) {
+      // By the name that was opened too: a link called report.pdf may point
+      // at a file with no extension.
+      const QString entry = request.entryPaths.value(path, path);
+      if (CaptureScanner::isDocument(QFileInfo(path).suffix()) ||
+          CaptureScanner::isDocument(QFileInfo(entry).suffix())) {
         documents.append(path);
-        entries.append(request.entryPaths.value(path, path));
+        entries.append(entry);
       }
     }
     if (!documents.isEmpty()) {
@@ -705,6 +709,9 @@ int main(int argc, char* argv[]) {
         }
         if (request.files.isEmpty()) {
           if (!request.skipped.isEmpty()) QTextStream(stderr) << "omaroll: " << request.note() << Qt::endl;
+          // Someone who only ever opens PDFs from the file manager would
+          // otherwise never reach the library's run of this.
+          MimeDefaults::releasePdf();
           return 0;
         }
       }
@@ -808,8 +815,11 @@ int main(int argc, char* argv[]) {
   if (!rendering && !demo) {
     // Which app reads PDFs, for the preview's button and the actions; and,
     // once, PDFs given back to it if Omaroll was still their default.
-    actions.refreshDocumentApp();
-    QThreadPool::globalInstance()->start([] { MimeDefaults::releasePdf(); });
+    // The lookup follows the hand-back, so it names the app PDFs go to after it.
+    QThreadPool::globalInstance()->start([&actions] {
+      MimeDefaults::releasePdf();
+      QMetaObject::invokeMethod(&actions, &ActionLauncher::refreshDocumentApp, Qt::QueuedConnection);
+    });
   }
   ExternalEditors editors(&actions);
 
@@ -975,8 +985,19 @@ int main(int argc, char* argv[]) {
     QObject::connect(&instance, &SingleInstance::activationRequested, &application, openRequest);
   }
   if (!rendering) {
+    // Open File and dropped files: PDFs go to the document viewer once one is
+    // known, as they do from the file manager; the rest open here.
     QObject::connect(&actions, &ActionLauncher::openRequested, &application,
-                     [&](const QStringList& paths) { openRequest(paths, false, -1, {}); });
+                     [&](const QStringList& paths) {
+                       QStringList documents;
+                       QStringList rest;
+                       for (const QString& path : paths) {
+                         const bool document = CaptureScanner::isDocument(QFileInfo(path).suffix());
+                         (document && !actions.documentApp().isEmpty() ? documents : rest).append(path);
+                       }
+                       if (!documents.isEmpty()) actions.openDocuments(documents);
+                       if (!rest.isEmpty() || documents.isEmpty()) openRequest(rest, false, -1, {});
+                     });
   }
 
   if (rendering) {

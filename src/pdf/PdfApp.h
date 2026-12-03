@@ -42,8 +42,10 @@ struct Entry {
 // default when Omaroll gives PDFs back.
 [[nodiscard]] std::optional<Handler> find(bool userDefault = true);
 
-// Opens |paths| in |handler|, detached, through gio (part of GLib, which Qt
-// itself needs). False when it could not be started.
+// Opens |paths| in |handler| through gio (part of GLib, which Qt itself
+// needs), waiting for gio to say whether the app started: a desktop file whose
+// program is gone fails here rather than dropping the PDFs. Blocks for as long
+// as the app takes to start: off the GUI thread.
 bool launch(const Handler& handler, const QStringList& paths,
             const QProcessEnvironment& environment = QProcessEnvironment::systemEnvironment());
 

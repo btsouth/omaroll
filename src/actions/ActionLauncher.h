@@ -31,6 +31,9 @@ class ActionLauncher final : public QObject {
   // The name of the app PDFs are read in ("Document Viewer"), empty until it
   // is known and when none is installed. refreshDocumentApp() looks it up.
   Q_PROPERTY(QString documentApp READ documentApp NOTIFY documentAppChanged)
+  // Whether a lookup has answered yet, so "none installed" is not assumed
+  // while the first one runs.
+  Q_PROPERTY(bool documentAppKnown READ documentAppKnown NOTIFY documentAppChanged)
 
 public:
   explicit ActionLauncher(QObject* parent = nullptr,
@@ -52,6 +55,7 @@ public:
   // the GUI thread each time, so a newly installed viewer is used at once.
   bool openDocuments(const QStringList& paths);
   [[nodiscard]] QString documentApp() const { return m_documentApp; }
+  [[nodiscard]] bool documentAppKnown() const { return m_documentAppKnown; }
   Q_INVOKABLE void refreshDocumentApp();
   // The desktop's file chooser, for pictures, videos and PDFs outside the
   // library. What is chosen arrives as openRequested(), and opens the way
@@ -273,6 +277,7 @@ private:
   QSet<QString> m_pendingOutputs;
   QSet<QString> m_pendingOpenWith;
   QString m_documentApp;
+  bool m_documentAppKnown = false;
   void setDocumentApp(const QString& name);
   QDBusConnection m_bus;
   QString m_clipboardHelper;

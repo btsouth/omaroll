@@ -86,9 +86,9 @@ your document viewer, and preview here from their menu.
 | `F9` | Show · hide the folder sidebar (windows at least 760px wide) |
 | arrows · `hjkl` | Move |
 | `Ctrl+↑` `Ctrl+↓` | Previous · next day or month (date sorts). From inside a section, `Ctrl+↑` first goes to its first tile, then to the section before |
-| `Enter` · double click | Open the built-in preview; a PDF opens in your document viewer |
+| `Enter` · double click | Open the built-in preview; a PDF opens in your document viewer, or the preview when none is installed |
 | right click | Actions for that file or its selected files |
-| `Space` on the grid or a still/PDF preview | Your preferred action; built-in viewing for new installs, or the document viewer for PDFs |
+| `Space` on the grid or a still/PDF preview | Your preferred action; built-in viewing for new installs, or the document viewer for PDFs (the preview when none is installed) |
 | `Space` in a video or animated-image preview | Play · pause |
 | `←` `→` in a preview | Previous · next file in the same folder |
 | `J` `L` in a video preview | Seek backward · forward five seconds |

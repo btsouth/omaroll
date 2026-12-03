@@ -902,6 +902,14 @@ private slots:
     xdgMime.close();
     QVERIFY(xdgMime.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
                                    QFileDevice::ExeOwner));
+    // A PDF handed to the document viewer goes through gio: never a real one.
+    QFile gio(toolBin + QStringLiteral("/gio"));
+    QVERIFY(gio.open(QIODevice::WriteOnly));
+    gio.write("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$OMAROLL_UI_GIO_LOG\"\nexit 0\n");
+    gio.close();
+    QVERIFY(gio.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                               QFileDevice::ExeOwner));
+    QVERIFY(qputenv("OMAROLL_UI_GIO_LOG", m_scratch.filePath(QStringLiteral("gio.log")).toUtf8()));
     QVERIFY(qputenv("OMAROLL_UI_CLIPBOARD_LOG",
                     m_scratch.filePath(QStringLiteral("clipboard.log")).toUtf8()));
     QVERIFY(qputenv("PATH", toolBin.toUtf8() + ':' + qgetenv("PATH")));
@@ -8175,7 +8183,10 @@ private slots:
     QVERIFY(!item("previewToolbar")->isVisible());
     QQuickItem* open = item("pdfOpenInViewer");
     QVERIFY(open->isVisible());
-    QVERIFY(open->property("label").toString().startsWith(QStringLiteral("Open in ")));
+    // The suite never looks a viewer up, so the button says what it opens in
+    // general terms, and Enter and Space keep the PDF here.
+    QCOMPARE(open->property("label").toString(), QStringLiteral("Open in document viewer"));
+    QVERIFY(!m_registry->available(QStringLiteral("open-document")));
     QTRY_COMPARE(item("pdfPageLabel")->property("text").toString(), QStringLiteral("Page 1 of 2"));
     for (const QString gone : {"pdfSearchInput", "pdfControlsPanel", "pdfSelectText", "pdfFitPage"}) {
       QVERIFY2(!find(m_window->contentItem(), [&gone](QQuickItem* candidate) {

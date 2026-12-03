@@ -126,8 +126,9 @@ quick viewer separately, including both themes and narrow windows.
    the pair is grouped without either file being modified.
 7. Add a tag and saved view, restart Omaroll, and verify both persist. Rename a
    tagged file inside Omaroll and verify its tag follows it.
-8. Open a multipage PDF from the file manager and verify it opens in the
-   document viewer. In the library, check its thumbnail, that Enter opens it in
+8. On a profile where an older Omaroll is still the PDF default, open a
+   multipage PDF from the file manager: it opens in the document viewer, and
+   `xdg-mime query default application/pdf` then names that viewer. In the library, check its thumbnail, that Enter opens it in
    the document viewer, and that its preview scrolls and drags through the pages
    with nothing over them. Check details, rename, organize, send and Trash actions.
 9. Switch Omarchy themes while Omaroll is open and confirm the chrome updates

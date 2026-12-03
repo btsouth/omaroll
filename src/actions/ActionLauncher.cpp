@@ -181,19 +181,29 @@ bool ActionLauncher::openDocuments(const QStringList& paths) {
     emit failed(u"That file is no longer there"_s);
     return false;
   }
-  auto* watcher = new QFutureWatcher<std::optional<PdfApp::Handler>>(this);
-  connect(watcher, &QFutureWatcher<std::optional<PdfApp::Handler>>::finished, this,
-          [this, watcher, present] {
-            const auto handler = watcher->result();
-            watcher->deleteLater();
-            setDocumentApp(handler ? handler->name : QString());
-            if (!handler) {
-              emit failed(u"No app for PDFs is installed. Install Papers to read them"_s);
-            } else if (!PdfApp::launch(*handler, present, externalProcessEnvironment())) {
-              emit failed(u"Could not start %1"_s.arg(handler->name));
-            }
-          });
-  watcher->setFuture(QtConcurrent::run([] { return PdfApp::find(); }));
+  // Found and started on the worker, so an open already accepted still
+  // happens if the window closes meanwhile; only the outcome comes back.
+  struct Opened {
+    std::optional<PdfApp::Handler> handler;
+    bool started = false;
+  };
+  auto* watcher = new QFutureWatcher<Opened>(this);
+  connect(watcher, &QFutureWatcher<Opened>::finished, this, [this, watcher] {
+    const Opened opened = watcher->result();
+    watcher->deleteLater();
+    setDocumentApp(opened.handler ? opened.handler->name : QString());
+    if (!opened.handler) {
+      emit failed(u"No app for PDFs is installed. Install Papers to read them"_s);
+    } else if (!opened.started) {
+      emit failed(u"Could not start %1"_s.arg(opened.handler->name));
+    }
+  });
+  watcher->setFuture(QtConcurrent::run([present, environment = externalProcessEnvironment()] {
+    Opened opened;
+    opened.handler = PdfApp::find();
+    opened.started = opened.handler && PdfApp::launch(*opened.handler, present, environment);
+    return opened;
+  }));
   return true;
 }
 
@@ -208,8 +218,9 @@ void ActionLauncher::refreshDocumentApp() {
 }
 
 void ActionLauncher::setDocumentApp(const QString& name) {
-  if (name == m_documentApp) return;
+  if (name == m_documentApp && m_documentAppKnown) return;
   m_documentApp = name;
+  m_documentAppKnown = true;
   emit documentAppChanged();
 }
 

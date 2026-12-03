@@ -2,6 +2,7 @@
 #include "pdf/PdfApp.h"
 #include <QDir>
 #include <QFile>
+#include <QRecursiveMutex>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -13,6 +14,12 @@
 
 namespace {
 const QString desktop = QStringLiteral("io.github.tsouth89.omaroll.desktop");
+// One change to the lists at a time in this process: Settings' Set as default
+// and the startup PDF hand-back both read, edit and write the same files.
+QRecursiveMutex listsLock;
+// Not type records: the one-time PDF hand-back's notes (releasePdf), all
+// under pdf/.
+const QString kPdfReleased = QStringLiteral("pdf/released");
 #ifdef OMAROLL_FUZZ
 bool (*fuzzXdgMime)(const QStringList &, QString *) = nullptr;
 #endif
@@ -122,7 +129,7 @@ bool restoreStructure(QSettings &state, const QString &userList) {
   if (!state.contains(kFileExisted))
     return true;
   for (const auto &key : state.allKeys())
-    if (!key.startsWith(u"lines/") && !key.startsWith(u"file/"))
+    if (!key.startsWith(u"lines/") && !key.startsWith(u"file/") && !key.startsWith(u"pdf/"))
       return true;
   const bool existed = state.value(kFileExisted).toBool();
   const bool section = state.value(kFileSection).toBool();
@@ -476,37 +483,74 @@ QString MimeDefaults::pdfRefusal() {
 }
 
 bool MimeDefaults::releasePdf() {
+  const QMutexLocker locked(&listsLock);
   const QString type = QStringLiteral("application/pdf");
-  const QString done = QStringLiteral("pdf/released");
-  bool recorded = false;
+  const QString pending = QStringLiteral("pdf/viewerPending");
+  bool viewerPending = false;
   {
     const QSettings state(recordPath(), QSettings::IniFormat);
-    if (state.value(done).toBool())
+    if (state.value(kPdfReleased).toBool())
       return true;
-    recorded = !state.value(type).toString().isEmpty();
+    viewerPending = state.value(pending).toBool();
   }
-  QString current;
-  if (!xdgMime({"query", "default", type}, &current))
-    return false;
-  if (current == desktop) {
-    if (!run(true, QStringLiteral("pdf")).ok)
+  if (!viewerPending) {
+    QString current;
+    if (!xdgMime({"query", "default", type}, &current))
       return false;
-    // Nothing recorded to put back: the cache would answer with whichever
-    // app sorts first (often a browser), so name the document viewer.
-    QString now;
-    if (!recorded || !xdgMime({"query", "default", type}, &now) || now.isEmpty() ||
-        now == desktop) {
-      if (const auto handler = PdfApp::find(false))
-        xdgMime({"default", handler->id, type});
+    if (current == desktop) {
+      // Puts back what --set-default pdf replaced, and takes Omaroll out of
+      // every user list, leaving any other app named beside it.
+      if (!run(true, QStringLiteral("pdf")).ok)
+        return false;
+      // A line naming an app is the user's choice: keep it. With none, the
+      // cache would answer with whichever app sorts first (often a browser),
+      // so the document viewer is named next, and that is noted first so a
+      // failure to write it is tried again rather than forgotten.
+      if (!userDefaultListed(type)) {
+        QSettings state(recordPath(), QSettings::IniFormat);
+        state.setValue(pending, true);
+        state.sync();
+        viewerPending = true;
+      }
+    }
+  }
+  // A line the user wrote meanwhile is theirs, and ends the retry.
+  if (viewerPending && !userDefaultListed(type)) {
+    if (const auto handler = PdfApp::find(false)) {
+      QString now;
+      if (!xdgMime({"default", handler->id, type}) ||
+          !xdgMime({"query", "default", type}, &now) || now != handler->id)
+        return false;
     }
   }
   QSettings state(recordPath(), QSettings::IniFormat);
-  state.setValue(done, true);
+  state.remove(pending);
+  state.setValue(kPdfReleased, true);
   state.sync();
   return state.status() == QSettings::NoError;
 }
 
+bool MimeDefaults::userDefaultListed(const QString &type) {
+  const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+  const QString data =
+      QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/applications";
+  QStringList lists;
+  for (const auto &name : qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower().split(u':', Qt::SkipEmptyParts))
+    lists << config + "/" + name + "-mimeapps.list" << data + "/" + name + "-mimeapps.list";
+  lists << config + "/mimeapps.list" << data + "/mimeapps.list" << data + "/defaults.list";
+  for (const auto &list : lists) {
+    const std::optional<QString> text = readText(list);
+    if (!text)
+      return true; // Unreadable: assume a choice is there rather than override it.
+    const QString line = defaultLine(*text, type);
+    if (!line.isEmpty() && !handlersOf(line.trimmed()).isEmpty())
+      return true;
+  }
+  return false;
+}
+
 MimeDefaults::Result MimeDefaults::run(bool unset, const QString &group) {
+  const QMutexLocker locked(&listsLock);
   const QString path =
       QStandardPaths::locate(QStandardPaths::GenericDataLocation,
                              QStringLiteral("applications/") + desktop);

@@ -1474,7 +1474,10 @@ ApplicationWindow {
         // Enter and a double click read a PDF in the document viewer; the
         // preview is still in its menu, and it opens there with no viewer.
         onDetailRequested: function (index) {
-            if (Captures.isDocumentAt(index) && Registry.available("open-document")) {
+            // Until the first lookup answers, the viewer is looked up on the
+            // way; only a confirmed absence keeps the PDF here.
+            if (Captures.isDocumentAt(index)
+                    && !(Actions.documentAppKnown && Actions.documentApp === "")) {
                 root.perform("open-document", Captures.pathAt(index))
             } else {
                 root.openDetail(index, false)

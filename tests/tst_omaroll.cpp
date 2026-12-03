@@ -8178,6 +8178,10 @@ private slots:
     environment.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("software"));
     environment.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QString());
     environment.insert(QStringLiteral("QT_FORCE_STDERR_LOGGING"), QStringLiteral("1"));
+    // No document viewer on this machine's lists either: the PDF stays here,
+    // in the library, as it does where none is installed.
+    environment.insert(QStringLiteral("XDG_DATA_DIRS"), dir.path());
+    environment.insert(QStringLiteral("XDG_CONFIG_DIRS"), dir.path());
     process.setProcessEnvironment(environment);
     process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/omaroll"), {pdf});
     QVERIFY(process.waitForStarted());
@@ -8190,6 +8194,89 @@ private slots:
     });
     QVERIFY2(!process.waitForFinished(1500), process.readAllStandardError().constData());
     QVERIFY(!process.readAllStandardError().contains("unsupported media file"));
+  }
+
+  // A PDF opened from the file manager goes to the document viewer, and the
+  // launch gives PDFs back if Omaroll was still their default. When the
+  // viewer cannot start, the PDF opens in the library rather than vanishing.
+  void executableHandsAPdfToTheDocumentViewer() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString pdf = dir.filePath(QStringLiteral("report.pdf"));
+    {
+      QPdfWriter writer(pdf);
+      QPainter painter(&writer);
+      QVERIFY(painter.isActive());
+      painter.drawText(QPoint(100, 100), QStringLiteral("Handed off"));
+    }
+    const auto write = [](const QString& path, const QByteArray& bytes) {
+      QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+      QFile file(path);
+      QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      QCOMPARE(file.write(bytes), bytes.size());
+    };
+    // xdg-mime passes over defaults whose program is missing, so both run one.
+    write(dir.filePath("applications/viewer.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Test Viewer\nExec=/usr/bin/true %U\n"
+          "MimeType=application/pdf;\n");
+    write(dir.filePath("applications/io.github.tsouth89.omaroll.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Omaroll\nExec=/usr/bin/true %F\n");
+    write(dir.filePath("applications/mimeinfo.cache"), "[MIME Cache]\napplication/pdf=viewer.desktop;\n");
+    write(dir.filePath("mimeapps.list"),
+          "[Default Applications]\napplication/pdf=io.github.tsouth89.omaroll.desktop\n");
+    const QString log = dir.filePath(QStringLiteral("gio.log"));
+    write(dir.filePath("bin/gio"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$GIO_LOG\"\nexit ${GIO_EXIT:-0}\n");
+    QVERIFY(QFile::setPermissions(dir.filePath("bin/gio"),
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    auto environment = QProcessEnvironment::systemEnvironment();
+    for (const QString& name : {QStringLiteral("HOME"), QStringLiteral("XDG_CONFIG_HOME"),
+                                QStringLiteral("XDG_DATA_HOME"), QStringLiteral("XDG_CACHE_HOME"),
+                                QStringLiteral("XDG_DATA_DIRS"), QStringLiteral("XDG_CONFIG_DIRS"),
+                                QStringLiteral("XDG_PICTURES_DIR"), QStringLiteral("XDG_VIDEOS_DIR"),
+                                QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("OMARCHY_SCREENSHOT_DIR"),
+                                QStringLiteral("OMARCHY_SCREENRECORD_DIR")})
+      environment.insert(name, dir.path());
+    environment.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QString());
+    environment.insert(QStringLiteral("WAYLAND_DISPLAY"), QFileInfo(dir.path()).fileName());
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    environment.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("software"));
+    environment.insert(QStringLiteral("QT_QPA_PLATFORMTHEME"), QString());
+    environment.insert(QStringLiteral("PATH"), dir.filePath("bin") + u':' + environment.value("PATH"));
+    environment.insert(QStringLiteral("GIO_LOG"), log);
+
+    QProcess process;
+    process.setProcessEnvironment(environment);
+    process.start(QCoreApplication::applicationDirPath() + QStringLiteral("/omaroll"), {pdf});
+    QVERIFY(process.waitForFinished(20000));
+    QCOMPARE(process.exitCode(), 0);
+    QFile launched(log);
+    QVERIFY(launched.open(QIODevice::ReadOnly));
+    const QList<QByteArray> arguments = launched.readAll().split('\n');
+    QCOMPARE(arguments.value(0), QByteArray("launch"));
+    QCOMPARE(arguments.value(1), dir.filePath("applications/viewer.desktop").toUtf8());
+    QCOMPARE(arguments.value(2), QFileInfo(pdf).canonicalFilePath().toUtf8());
+    // And PDFs now open in the viewer without Omaroll in between.
+    QFile list(dir.filePath("mimeapps.list"));
+    QVERIFY(list.open(QIODevice::ReadOnly));
+    const QByteArray lists = list.readAll();
+    QVERIFY2(lists.contains("application/pdf=viewer.desktop"), lists.constData());
+    QVERIFY2(!lists.contains("omaroll"), lists.constData());
+
+    // gio could not start the viewer: Omaroll opens the PDF itself.
+    environment.insert(QStringLiteral("GIO_EXIT"), QStringLiteral("1"));
+    QProcess fallback;
+    fallback.setProcessEnvironment(environment);
+    fallback.start(QCoreApplication::applicationDirPath() + QStringLiteral("/omaroll"), {pdf});
+    QVERIFY(fallback.waitForStarted());
+    const auto stop = qScopeGuard([&] {
+      fallback.terminate();
+      if (!fallback.waitForFinished(3000)) {
+        fallback.kill();
+        fallback.waitForFinished();
+      }
+    });
+    QVERIFY2(!fallback.waitForFinished(3000), fallback.readAllStandardError().constData());
   }
 
   void videoNameOnImageFileStaysAnImage() {
@@ -8337,7 +8424,8 @@ private slots:
                {"evince.desktop", "Evince"}}) {
         // Omaroll's own entry no longer offers PDFs, as after an upgrade.
         write(apps + id, "[Desktop Entry]\nType=Application\nName=" + title + "\nExec=/usr/bin/true %U\n" +
-                             (title == "Omaroll" ? QByteArray() : QByteArray("MimeType=application/pdf;\n")));
+                             (title == "Omaroll" ? QByteArray("MimeType=image/png;\n")
+                                                 : QByteArray("MimeType=application/pdf;\n")));
       }
       // The cache lists a browser first, as Arch's does.
       write(apps + "mimeinfo.cache",
@@ -8375,6 +8463,58 @@ private slots:
     QCOMPARE(query(), QStringLiteral("io.github.tsouth89.omaroll.desktop"));
     QVERIFY(MimeDefaults::releasePdf());
     QCOMPARE(query(), QStringLiteral("evince.desktop"));
+
+    // Omaroll ahead of another app on the line, with nothing recorded: the
+    // other app was chosen too, and stays.
+    setUp("shared");
+    write(dir.filePath("shared/config/mimeapps.list"),
+          "[Default Applications]\napplication/pdf=io.github.tsouth89.omaroll.desktop;evince.desktop;\n");
+    QVERIFY(MimeDefaults::releasePdf());
+    QCOMPARE(query(), QStringLiteral("evince.desktop"));
+
+    // The hand-back's own note is not a type left to restore: setting and
+    // restoring pictures afterwards still removes the list it made.
+    setUp("structure");
+    // Another app answers for pictures, or Omaroll would already be their default.
+    write(dir.filePath("structure/data/applications/imv.desktop"),
+          "[Desktop Entry]\nType=Application\nName=imv\nExec=/usr/bin/true %F\nMimeType=image/png;\n");
+    write(dir.filePath("structure/data/applications/mimeinfo.cache"),
+          "[MIME Cache]\napplication/pdf=brave-browser.desktop;\nimage/png=imv.desktop;\n");
+    QVERIFY(MimeDefaults::releasePdf());
+    const QString setImages = defaults.apply(false, "images");
+    QVERIFY2(setImages.contains("-> io.github.tsouth89.omaroll.desktop"), qPrintable(setImages));
+    QVERIFY(QFileInfo::exists(dir.filePath("structure/config/mimeapps.list")));
+    defaults.apply(true, "images");
+    QVERIFY(defaults.succeeded());
+    QVERIFY(!QFileInfo::exists(dir.filePath("structure/config/mimeapps.list")));
+
+    // An entry left by an uninstalled app is passed over, and a desktop id
+    // with a hyphen can name a file in a folder below applications/.
+    setUp("entries");
+    write(dir.filePath("entries/data/applications/stale.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Gone\nExec=/nonexistent/reader %U\n"
+          "MimeType=application/pdf;\n");
+    write(dir.filePath("entries/config/mimeapps.list"),
+          "[Default Applications]\napplication/pdf=stale.desktop\n");
+    {
+      const auto found = PdfApp::find();
+      QVERIFY(found);
+      QVERIFY(found->id != QStringLiteral("stale.desktop"));
+    }
+    QVERIFY(QDir().mkpath(dir.filePath("entries/data/applications/vendor")));
+    write(dir.filePath("entries/data/applications/vendor/reader.desktop"),
+          "[Desktop Entry]\nType=Application\nName=Vendor Reader\nExec=/usr/bin/true %U\n"
+          "MimeType=application/pdf;\n");
+    write(dir.filePath("entries/config/mimeapps.list"),
+          "[Default Applications]\napplication/pdf=vendor-reader.desktop\n");
+    if (query() == QStringLiteral("vendor-reader.desktop")) {
+      const auto found = PdfApp::find();
+      QVERIFY(found);
+      QCOMPARE(found->id, QStringLiteral("vendor-reader.desktop"));
+      QCOMPARE(found->path, dir.filePath("entries/data/applications/vendor/reader.desktop"));
+    } else {
+      qInfo("xdg-mime does not resolve desktop ids in folders here");
+    }
 
     // Someone who never made Omaroll their PDF app keeps their choice.
     setUp("untouched");

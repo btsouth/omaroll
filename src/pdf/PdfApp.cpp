@@ -1,6 +1,7 @@
 #include "pdf/PdfApp.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -54,7 +55,40 @@ struct ParsedEntry {
   Entry entry;
   bool application = false;
   bool hidden = false;
+  QString tryExec;
+  QString program; // Exec's first word, unquoted.
+  bool dbusActivatable = false;
 };
+
+// Whether the program a desktop entry would start is there: TryExec when it
+// names one, then Exec's own. An entry left behind by an uninstalled app is
+// passed over, as gio itself would refuse it.
+bool runnable(const ParsedEntry& parsed) {
+  const auto present = [](const QString& program) {
+    if (program.isEmpty()) return true;
+    return program.startsWith(u'/') ? QFileInfo(program).isExecutable()
+                                    : !QStandardPaths::findExecutable(program).isEmpty();
+  };
+  if (!present(parsed.tryExec)) return false;
+  if (parsed.program.isEmpty()) return parsed.dbusActivatable;
+  return present(parsed.program);
+}
+
+// A desktop file id names its file below applications/, with a hyphen for
+// each folder: vendor-reader.desktop may be vendor/reader.desktop.
+QString locateEntry(const QString& id) {
+  const QString flat = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
+                                              QStringLiteral("applications/") + id);
+  if (!flat.isEmpty()) return flat;
+  for (qsizetype at = id.indexOf(u'-'); at > 0; at = id.indexOf(u'-', at + 1)) {
+    QString nested = id;
+    nested[at] = u'/';
+    const QString path = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
+                                                QStringLiteral("applications/") + nested);
+    if (!path.isEmpty()) return path;
+  }
+  return {};
+}
 
 ParsedEntry parseEntry(const QString& text) {
   ParsedEntry parsed;
@@ -76,6 +110,13 @@ ParsedEntry parseEntry(const QString& text) {
     else if (key == u"Type") parsed.application = value == u"Application";
     else if (key == u"Hidden") parsed.hidden = value == u"true";
     else if (key == u"NoDisplay") noDisplay = value == u"true";
+    else if (key == u"TryExec") parsed.tryExec = value;
+    else if (key == u"DBusActivatable") parsed.dbusActivatable = value == u"true";
+    else if (key == u"Exec") {
+      const QString first = value.section(u' ', 0, 0, QString::SectionSkipEmpty);
+      parsed.program = first.size() >= 2 && first.startsWith(u'"') && first.endsWith(u'"')
+                           ? first.mid(1, first.size() - 2) : first;
+    }
   }
   parsed.entry.offered = parsed.application && !parsed.hidden && !noDisplay;
   return parsed;
@@ -142,10 +183,10 @@ std::optional<Handler> find(bool useUserDefault) {
     }
   }
   for (const QString& id : candidates(userDefault, omarchyDefault, installed)) {
-    const QString path = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
-                                                QStringLiteral("applications/") + id);
+    const QString path = locateEntry(id);
     if (path.isEmpty()) continue;
     const ParsedEntry parsed = parseEntry(readSmall(path));
+    if (!runnable(parsed)) continue;
     // An app the user picked as the default is used even when it hides
     // itself from menus; the rest have to be apps meant to be offered.
     const bool usable = id == userDefault ? parsed.application && !parsed.hidden
@@ -164,8 +205,17 @@ bool launch(const Handler& handler, const QStringList& paths,
   process.setProgram(gio);
   process.setArguments(QStringList{QStringLiteral("launch"), handler.path} + paths);
   process.setProcessEnvironment(environment);
+  // The app inherits gio's descriptors and outlives it: no pipes to hold open.
   process.setStandardInputFile(QProcess::nullDevice());
-  return process.startDetached();
+  process.setStandardOutputFile(QProcess::nullDevice());
+  process.setStandardErrorFile(QProcess::nullDevice());
+  process.start();
+  if (!process.waitForStarted(5000)) return false;
+  // gio exits once the app is started, or D-Bus activation answers. One that
+  // is still waiting after this long is taken as started: opening the PDF a
+  // second time would be worse than a slow first window.
+  if (!process.waitForFinished(15000)) return true;
+  return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
 
 } // namespace PdfApp

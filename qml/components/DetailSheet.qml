@@ -558,8 +558,9 @@ Item {
             return
         }
         const index = Math.max(0, Math.min(page - 1, pdfList.count - 1))
+        // The count follows what the list shows: at the end of a short
+        // document the page asked for may not reach the top.
         pdfList.positionViewAtIndex(index, ListView.Beginning)
-        root.pdfPage = index + 1
     }
 
     function adjustVolume(amount) {
@@ -1606,20 +1607,29 @@ Item {
                 visible: root.isDocument && !root.slideshowRunning
 
                 Text {
+                    id: pdfPageLabel
                     objectName: "pdfPageLabel"
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: PdfInfo.pageCount > 0
-                    text: "Page " + root.pdfPage + " of " + PdfInfo.pageCount
+                    // A PDF pdfinfo cannot read says why here, where its
+                    // pages would be counted.
+                    visible: PdfInfo.pageCount > 0 || PdfInfo.error !== ""
+                    text: PdfInfo.pageCount > 0 ? "Page " + root.pdfPage + " of " + PdfInfo.pageCount
+                                                : PdfInfo.error
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
-                    color: Theme.mutedText
+                    color: PdfInfo.pageCount > 0 ? Theme.mutedText : Theme.red
                 }
                 PillButton {
                     objectName: "pdfOpenInViewer"
                     label: Actions.documentApp !== "" ? "Open in " + Actions.documentApp
                                                       : "Open in document viewer"
+                    // A long app name shortens rather than leaving the stage
+                    // in a narrow window with the details open.
+                    maximumWidth: Math.max(80, documentControls.parent.width - 32
+                        - (pdfPageLabel.visible ? pdfPageLabel.implicitWidth + documentControls.spacing : 0))
                     active: true
-                    toolTip: "Read, find and select text in your document viewer"
+                    toolTip: (Actions.documentApp !== "" ? "Open in " + Actions.documentApp + ". " : "")
+                             + "Read, find and select text in your document viewer"
                     shortcut: root.viewerShortcuts.primary ? root.viewerShortcuts.primary.label : ""
                     onClicked: root.actionTriggered("open-document")
                 }
