@@ -3895,7 +3895,7 @@ private slots:
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.filePath("config"));
     const QList<QByteArray> names{"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR",
                                  "XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR"};
-    const QStringList leaves{"Shots", "Recordings", "Pictures", "Videos", "Downloads"};
+    const QStringList leaves{"Shots", "Shots", "Recordings", "Pictures", "Videos", "Downloads"};
     QList<QByteArray> previous;
     for (qsizetype i = 0; i < names.size(); ++i) {
       previous.append(qgetenv(names.at(i).constData()));
