@@ -1,7 +1,9 @@
 #include "pdf/PdfApp.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -59,6 +61,20 @@ struct ParsedEntry {
   QString program; // Exec's first word, unquoted.
   bool dbusActivatable = false;
 };
+
+QMutex testingLock;
+std::function<std::optional<Handler>(bool)> testingFind;
+
+// Whether an entry would start this very program: handing a PDF to it would
+// hand it straight back, over and over.
+bool startsOmaroll(const QString& program) {
+  if (program.isEmpty()) return false;
+  if (QFileInfo(program).fileName() == u"omaroll") return true;
+  const QString resolved = program.startsWith(u'/') ? program : QStandardPaths::findExecutable(program);
+  const QString self = QCoreApplication::instance() ? QCoreApplication::applicationFilePath() : QString();
+  return !resolved.isEmpty() && !self.isEmpty() &&
+         QFileInfo(resolved).canonicalFilePath() == QFileInfo(self).canonicalFilePath();
+}
 
 // Whether the program a desktop entry would start is there: TryExec when it
 // names one, then Exec's own. An entry left behind by an uninstalled app is
@@ -165,7 +181,16 @@ QStringList candidates(const QString& userDefault, const QString& omarchyDefault
   return result;
 }
 
+void setFindForTesting(std::function<std::optional<Handler>(bool)> find) {
+  const QMutexLocker locked(&testingLock);
+  testingFind = std::move(find);
+}
+
 std::optional<Handler> find(bool useUserDefault) {
+  {
+    const QMutexLocker locked(&testingLock);
+    if (testingFind) return testingFind(useUserDefault);
+  }
   const QString userDefault = useUserDefault ? queryDefault() : QString();
   QString omarchyDefault;
   for (const QString& list : kOmarchyDefaults) {
@@ -186,7 +211,7 @@ std::optional<Handler> find(bool useUserDefault) {
     const QString path = locateEntry(id);
     if (path.isEmpty()) continue;
     const ParsedEntry parsed = parseEntry(readSmall(path));
-    if (!runnable(parsed)) continue;
+    if (!runnable(parsed) || startsOmaroll(parsed.program)) continue;
     // An app the user picked as the default is used even when it hides
     // itself from menus; the rest have to be apps meant to be offered.
     const bool usable = id == userDefault ? parsed.application && !parsed.hidden

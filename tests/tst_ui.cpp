@@ -32,6 +32,7 @@
 #include "matte/MatteProvider.h"
 #include "edit/EditProvider.h"
 #include "edit/ImageEditor.h"
+#include "pdf/PdfApp.h"
 #include "pdf/PdfInspector.h"
 #include "pdf/PdfProvider.h"
 #include "pdf/PdfSupport.h"
@@ -946,6 +947,11 @@ private slots:
     m_mediaMetadata = new MediaMetadataIndex(nullptr, this);
     m_actions = new ActionLauncher(this);
     m_registry = new ActionRegistry(m_actions, this);
+    // No document viewer unless a test names one, whatever this machine has,
+    // and known from the start so Enter on a PDF previews it here.
+    PdfApp::setFindForTesting([](bool) { return std::optional<PdfApp::Handler>(); });
+    m_actions->refreshDocumentApp();
+    QTRY_VERIFY(m_actions->documentAppKnown());
     m_tailscale = new TailscalePeers(this);
     m_matte = new MatteComposer(this);
     m_imageEditor = new ImageEditor(this);
@@ -8183,10 +8189,35 @@ private slots:
     QVERIFY(!item("previewToolbar")->isVisible());
     QQuickItem* open = item("pdfOpenInViewer");
     QVERIFY(open->isVisible());
-    // The suite never looks a viewer up, so the button says what it opens in
-    // general terms, and Enter and Space keep the PDF here.
+    // With no viewer the button says what it opens in general terms, and
+    // Enter and Space keep the PDF here.
     QCOMPARE(open->property("label").toString(), QStringLiteral("Open in document viewer"));
     QVERIFY(!m_registry->available(QStringLiteral("open-document")));
+    // With one, the button names it and hands the PDF to it through gio
+    // (the suite's stub, which only notes what it was asked).
+    const QString gioLog = m_scratch.filePath(QStringLiteral("gio.log"));
+    QFile::remove(gioLog);
+    const QString viewer = m_scratch.filePath(QStringLiteral("viewer.desktop"));
+    PdfApp::setFindForTesting([viewer](bool) {
+      return std::optional<PdfApp::Handler>(
+          PdfApp::Handler{QStringLiteral("viewer.desktop"), viewer, QStringLiteral("Test Viewer")});
+    });
+    const auto noViewer = qScopeGuard([&] {
+      PdfApp::setFindForTesting([](bool) { return std::optional<PdfApp::Handler>(); });
+      m_actions->refreshDocumentApp();
+      QTRY_VERIFY(m_actions->documentApp().isEmpty());
+    });
+    m_actions->refreshDocumentApp();
+    QTRY_COMPARE(open->property("label").toString(), QStringLiteral("Open in Test Viewer"));
+    QVERIFY(m_registry->available(QStringLiteral("open-document")));
+    click(open);
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(gioLog), 5000);
+    QFile log(gioLog);
+    QVERIFY(log.open(QIODevice::ReadOnly));
+    QCOMPARE(log.readAll().split('\n').mid(0, 3),
+             (QList<QByteArray>{"launch", viewer.toUtf8(), m_pdfPath.toUtf8()}));
+    // The preview stays open behind the viewer.
+    QVERIFY(detail->isVisible());
     QTRY_COMPARE(item("pdfPageLabel")->property("text").toString(), QStringLiteral("Page 1 of 2"));
     for (const QString gone : {"pdfSearchInput", "pdfControlsPanel", "pdfSelectText", "pdfFitPage"}) {
       QVERIFY2(!find(m_window->contentItem(), [&gone](QQuickItem* candidate) {

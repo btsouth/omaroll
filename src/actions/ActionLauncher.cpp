@@ -188,14 +188,16 @@ bool ActionLauncher::openDocuments(const QStringList& paths) {
     bool started = false;
   };
   auto* watcher = new QFutureWatcher<Opened>(this);
-  connect(watcher, &QFutureWatcher<Opened>::finished, this, [this, watcher] {
+  connect(watcher, &QFutureWatcher<Opened>::finished, this, [this, watcher, present] {
     const Opened opened = watcher->result();
     watcher->deleteLater();
     setDocumentApp(opened.handler ? opened.handler->name : QString());
     if (!opened.handler) {
       emit failed(u"No app for PDFs is installed. Install Papers to read them"_s);
+      emit documentsNotOpened(present);
     } else if (!opened.started) {
       emit failed(u"Could not start %1"_s.arg(opened.handler->name));
+      emit documentsNotOpened(present);
     }
   });
   watcher->setFuture(QtConcurrent::run([present, environment = externalProcessEnvironment()] {

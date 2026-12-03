@@ -249,6 +249,9 @@ signals:
   void transferFinished(int job, const QVariantMap& result);
   void transferringChanged();
   void documentAppChanged();
+  // openDocuments() found no viewer or could not start it: the PDFs are
+  // shown here instead, so an open is never lost.
+  void documentsNotOpened(const QStringList& paths);
 
 private:
   [[nodiscard]] static bool capturedFileMatches(const QVariantMap& target);

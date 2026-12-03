@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QProcessEnvironment>
+
+#include <functional>
 #include <QString>
 #include <QStringList>
 
@@ -41,6 +43,10 @@ struct Entry {
 // Without |userDefault| the xdg-mime default is left out, for choosing a new
 // default when Omaroll gives PDFs back.
 [[nodiscard]] std::optional<Handler> find(bool userDefault = true);
+
+// Tests answer find() themselves, so a suite never depends on which viewer
+// the machine has. An empty function puts the real lookup back.
+void setFindForTesting(std::function<std::optional<Handler>(bool userDefault)> find);
 
 // Opens |paths| in |handler| through gio (part of GLib, which Qt itself
 // needs), waiting for gio to say whether the app started: a desktop file whose

@@ -66,7 +66,9 @@
 #include <QScreen>
 #include <QSettings>
 #include <QTextStream>
+#include <QFutureWatcher>
 #include <QThreadPool>
+#include <QtConcurrent>
 #include <QDeadlineTimer>
 #include <QTimer>
 
@@ -816,10 +818,13 @@ int main(int argc, char* argv[]) {
     // Which app reads PDFs, for the preview's button and the actions; and,
     // once, PDFs given back to it if Omaroll was still their default.
     // The lookup follows the hand-back, so it names the app PDFs go to after it.
-    QThreadPool::globalInstance()->start([&actions] {
-      MimeDefaults::releasePdf();
-      QMetaObject::invokeMethod(&actions, &ActionLauncher::refreshDocumentApp, Qt::QueuedConnection);
+    // The watcher belongs to the launcher, so nothing points at it after it goes.
+    auto* released = new QFutureWatcher<bool>(&actions);
+    QObject::connect(released, &QFutureWatcher<bool>::finished, &actions, [&actions, released] {
+      released->deleteLater();
+      actions.refreshDocumentApp();
     });
+    released->setFuture(QtConcurrent::run([] { return MimeDefaults::releasePdf(); }));
   }
   ExternalEditors editors(&actions);
 
@@ -998,6 +1003,9 @@ int main(int argc, char* argv[]) {
                        if (!documents.isEmpty()) actions.openDocuments(documents);
                        if (!rest.isEmpty() || documents.isEmpty()) openRequest(rest, false, -1, {});
                      });
+    // A PDF the viewer could not take opens in the library's preview.
+    QObject::connect(&actions, &ActionLauncher::documentsNotOpened, &application,
+                     [&](const QStringList& paths) { openRequest(paths, true, -1, {}); });
   }
 
   if (rendering) {

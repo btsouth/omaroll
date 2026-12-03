@@ -57,8 +57,8 @@ public:
   // Omarchy) when nothing was recorded. Runs xdg-mime, so it blocks: call it
   // off the GUI thread. True once done, or when nothing was needed.
   static bool releasePdf();
-  // Whether one of the user's own lists names an app as the default for
-  // |type| (any app, Omaroll included).
+  // Whether one of the user's own lists names an app other than Omaroll as
+  // the default for |type|.
   static bool userDefaultListed(const QString &type);
 
   // Where --set-default keeps what it replaced, beside the settings. A record

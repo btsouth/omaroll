@@ -493,28 +493,33 @@ bool MimeDefaults::releasePdf() {
       return true;
     viewerPending = state.value(pending).toBool();
   }
-  if (!viewerPending) {
+  {
+    // Asked every time, pending or not: a try that stopped before the unset
+    // finished still has Omaroll answering.
     QString current;
     if (!xdgMime({"query", "default", type}, &current))
       return false;
     if (current == desktop) {
+      // Noted before anything changes: an unset that stops halfway leaves
+      // the cache answering with whichever app sorts first (often a
+      // browser), and the next launch has to finish the job, not stop
+      // because Omaroll no longer answers.
+      {
+        QSettings state(recordPath(), QSettings::IniFormat);
+        state.setValue(pending, true);
+        state.sync();
+        if (state.status() != QSettings::NoError)
+          return false;
+      }
+      viewerPending = true;
       // Puts back what --set-default pdf replaced, and takes Omaroll out of
       // every user list, leaving any other app named beside it.
       if (!run(true, QStringLiteral("pdf")).ok)
         return false;
-      // A line naming an app is the user's choice: keep it. With none, the
-      // cache would answer with whichever app sorts first (often a browser),
-      // so the document viewer is named next, and that is noted first so a
-      // failure to write it is tried again rather than forgotten.
-      if (!userDefaultListed(type)) {
-        QSettings state(recordPath(), QSettings::IniFormat);
-        state.setValue(pending, true);
-        state.sync();
-        viewerPending = true;
-      }
     }
   }
-  // A line the user wrote meanwhile is theirs, and ends the retry.
+  // A line naming an app is the user's choice, put back above or written
+  // since: keep it. With none, name the document viewer.
   if (viewerPending && !userDefaultListed(type)) {
     if (const auto handler = PdfApp::find(false)) {
       QString now;
@@ -542,8 +547,9 @@ bool MimeDefaults::userDefaultListed(const QString &type) {
     const std::optional<QString> text = readText(list);
     if (!text)
       return true; // Unreadable: assume a choice is there rather than override it.
-    const QString line = defaultLine(*text, type);
-    if (!line.isEmpty() && !handlersOf(line.trimmed()).isEmpty())
+    QStringList handlers = handlersOf(defaultLine(*text, type).trimmed());
+    handlers.removeAll(desktop);
+    if (!handlers.isEmpty())
       return true;
   }
   return false;
