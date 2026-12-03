@@ -145,7 +145,7 @@ Item {
             return "Pictures and videos open with Omaroll from the file manager."
         if (MimeDefaults.imagesDefault) return "Pictures open with Omaroll. Videos open with another app."
         if (MimeDefaults.videosDefault) return "Videos open with Omaroll. Pictures open with another app."
-        return "Pictures and videos open with other apps. Folders are never changed."
+        return "Pictures and videos open in the desktop's own viewer. Folders are never changed."
     }
 
     Connections {
@@ -1040,7 +1040,7 @@ Item {
 
                 SettingRow {
                     objectName: "settingsDefaultViewer"
-                    title: "Default viewer"
+                    title: "Open from the file manager"
                     detail: root.defaultsStatus()
                     detailObjectName: "settingsDefaultViewerStatus"
                     detailColor: root.defaultsOk ? Theme.mutedText : Theme.red
@@ -1073,9 +1073,9 @@ Item {
                     detailObjectName: "settingsWindowRulesStatus"
                     detail: root.windowRulesMessage !== "" ? root.windowRulesMessage
                             : root.windowRulesState === "installed"
-                              ? "Omaroll's windows open at full opacity and the viewer floats."
-                              : "Omarchy dims every window a little. These rules keep pictures at full "
-                                + "opacity and float the viewer. Saved in ~/.config/hypr."
+                              ? "The viewer floats, centred."
+                              : "Float the viewer, centred, the way Omarchy floats its own Media Viewer. "
+                                + "Saved in ~/.config/hypr."
 
                     PillButton {
                         id: windowRulesButton

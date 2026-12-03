@@ -184,14 +184,15 @@ Options:
                          library if it is not already watched.
   --start <time>         Start the request's first video at seconds, mm:ss or
                          hh:mm:ss (fractions allowed). Overrides saved resume.
-  --set-default [group]  Use Omaroll for a group of file types: images,
+  --set-default [group]  Open a group of file types with Omaroll from the file
+                         manager, instead of the desktop's own viewer: images,
                          videos, or all (images and videos, the default).
                          Add --verbose to list every type.
   --unset-default [group]
                          Put back the apps --set-default replaced, for the
                          same groups. pdf undoes an older --set-default pdf.
-  --install-window-rules Add Omaroll's Hyprland rules to ~/.config/hypr: full
-                         opacity for its windows and a floating viewer.
+  --install-window-rules Add Omaroll's Hyprland rules to ~/.config/hypr, which
+                         float the viewer, centred.
   --remove-window-rules  Take those rules out again.
   --diagnostics          Print the versions, graphics and optional tools that a
                          bug report needs, and exit. No window opens.
@@ -212,7 +213,7 @@ Options:
   --help                 Show this message.
 
 Examples:
-  omaroll --set-default          Open pictures and videos with Omaroll
+  omaroll                        Open the library
   omaroll photo.jpg              View a picture and step through its folder
   omaroll ~/Pictures             Browse a folder in the library
   omaroll --start=1:23 clip.mp4  Play a video from 1 minute 23 seconds
@@ -542,14 +543,14 @@ int main(int argc, char* argv[]) {
       out << "To undo: omaroll --unset-default" << (group == u"all" ? QString() : u' ' + group)
           << Qt::endl;
     }
-    // Without the rules a stock Omarchy tiles and dims the viewer it just
-    // made the default. Said until they are installed or the offer is turned
+    // Without the rules a stock Omarchy tiles the viewer it just made the
+    // default. Said until they are installed or the offer is turned
     // down in the library.
     if (!unset && defaults.succeeded() &&
         HyprlandSetup::rulesState(HyprlandSetup::defaultDirectory()) ==
             HyprlandSetup::RulesState::NotInstalled &&
         !AppSettings::windowRulesOfferDismissedOnDisk()) {
-      out << "To float the viewer and keep it opaque: omaroll --install-window-rules" << Qt::endl;
+      out << "To float the viewer: omaroll --install-window-rules" << Qt::endl;
     }
     if (!verbose && !defaults.succeeded()) {
       // The failed types, so a partial failure can be acted on.

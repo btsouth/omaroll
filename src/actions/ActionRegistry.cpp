@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QTimer>
 #include <algorithm>
+#include <initializer_list>
 #include <QStandardPaths>
 #include <QVariantMap>
 #include <QtConcurrent>
@@ -33,6 +34,15 @@ QString ocrLanguages() {
 
 namespace {
 
+// The first of |programs| on PATH, or the first one, so a missing tool
+// still names the one Omarchy ships in its install hint.
+QString firstInstalled(std::initializer_list<QString> programs) {
+  for (const QString& program : programs) {
+    if (!QStandardPaths::findExecutable(program).isEmpty()) return program;
+  }
+  return *programs.begin();
+}
+
 ActionRegistry::Definition annotateRow() {
   using Media = ActionRegistry::Media;
   const QString configured = qEnvironmentVariable("OMARCHY_SCREENSHOT_EDITOR");
@@ -46,6 +56,21 @@ ActionRegistry::Definition annotateRow() {
             .media = Media::Still,
             .raws = false};
   }
+  // Omasnap is Omarchy's editor now: it opens the picture and saves what is
+  // drawn as a new PNG in ~/Pictures/Screenshots, never over the source.
+  if (firstInstalled({u"omasnap"_s, u"tensaku"_s}) == u"omasnap"_s) {
+    return {.id = u"annotate"_s,
+            .label = u"Annotate"_s,
+            .program = u"omasnap"_s,
+            .arguments = {u"--file"_s, u"{path}"_s},
+            .shortcut = ShortcutTable::hint(QStringLiteral("library"), QStringLiteral("annotate")),
+            .packageHint = u"omasnap"_s,
+            .media = Media::Still,
+            .raws = false};
+  }
+  // Tensaku, where an older system still has it. tensaku-edit, Omarchy's old
+  // wrapper, saved over the input, so this calls tensaku itself with the
+  // wrapper's flags and a new output name.
   return {.id = u"annotate"_s,
           .label = u"Annotate"_s,
           .program = u"tensaku"_s,
@@ -55,6 +80,27 @@ ActionRegistry::Definition annotateRow() {
                         u"wl-copy"_s},
           .shortcut = ShortcutTable::hint(QStringLiteral("library"), QStringLiteral("annotate")),
           .packageHint = u"tensaku"_s,
+          .media = Media::Still,
+          .raws = false};
+}
+
+// Omarchy's own viewer at full size: Omaview since Omarchy 4.6, imv before.
+ActionRegistry::Definition viewRow() {
+  using Media = ActionRegistry::Media;
+  if (firstInstalled({u"omaview"_s, u"imv"_s}) == u"omaview"_s) {
+    return {.id = u"view"_s,
+            .label = u"Open in Media Viewer"_s,
+            .program = u"omaview"_s,
+            .arguments = {u"open"_s, u"{path}"_s},
+            .packageHint = u"omaview"_s,
+            .media = Media::Still,
+            .raws = false};
+  }
+  return {.id = u"view"_s,
+          .label = u"View full size"_s,
+          .program = u"imv"_s,
+          .arguments = {u"{path}"_s},
+          .packageHint = u"imv"_s,
           .media = Media::Still,
           .raws = false};
 }
@@ -210,11 +256,8 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
        .label = u"Find similar pictures"_s,
        .media = Still},
 
-      // tensaku-edit, Omarchy's wrapper, saves over the input. Fine for the
-      // screenshot it was written for, not for a photo omaroll also offers
-      // this on, so the default calls tensaku itself with the wrapper's own
-      // flags and a new output name. A user who set their own editor gets it
-      // with the bare path, as omarchy-capture-screenshot would hand it over.
+      // A user who set their own editor gets it with the bare path, as
+      // Omarchy's screenshot command would hand it over; otherwise Omasnap.
       annotateRow(),
 
       // Omaframe accepts an existing image and opens the same annotation,
@@ -265,13 +308,7 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
        .media = Still,
        .raws = false},
 
-      {.id = u"view"_s,
-       .label = u"View full size"_s,
-       .program = u"imv"_s,
-       .arguments = {u"{path}"_s},
-       .packageHint = u"imv"_s,
-       .media = Still,
-       .raws = false},
+      viewRow(),
 
       // Omarchy owns applying and persisting the current background. Keep the
       // library read-only and hand it the original path unchanged.

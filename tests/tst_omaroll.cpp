@@ -2547,7 +2547,9 @@ private slots:
     write(config, original);
     QCOMPARE(HyprlandSetup::rulesState(hypr), HyprlandSetup::RulesState::NotInstalled);
     const QByteArray bundled = HyprlandSetup::bundledRules();
-    QVERIFY(bundled.contains("-default-opacity"));
+    // Opacity is Omarchy's to decide: windows are opaque unless opted in.
+    QVERIFY(bundled.contains("float = true"));
+    QVERIFY(!bundled.contains("opacity ="));
 
     auto result = HyprlandSetup::installRules(hypr);
     QVERIFY2(result.ok, qPrintable(result.message));
@@ -12785,6 +12787,91 @@ private slots:
       }
     }
     QFAIL("Existing images need an Open in Omaframe action");
+  }
+
+  // Omarchy replaced Tensaku with Omasnap and imv with Omaview. Annotate and
+  // the full-size view take Omarchy's current tool, the older one where only
+  // it is installed, and name Omarchy's tool when neither is.
+  void annotateAndViewFollowOmarchysCurrentTools() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QByteArray previousPath = qgetenv("PATH");
+    const bool editorWasSet = qEnvironmentVariableIsSet("OMARCHY_SCREENSHOT_EDITOR");
+    const QByteArray previousEditor = qgetenv("OMARCHY_SCREENSHOT_EDITOR");
+    const auto restoreEnvironment = qScopeGuard([&] {
+      qputenv("PATH", previousPath);
+      if (editorWasSet) qputenv("OMARCHY_SCREENSHOT_EDITOR", previousEditor);
+      else qunsetenv("OMARCHY_SCREENSHOT_EDITOR");
+    });
+    qunsetenv("OMARCHY_SCREENSHOT_EDITOR");
+    QVERIFY(qputenv("PATH", dir.path().toUtf8()));
+
+    const auto install = [&dir](const QString& name) {
+      QFile tool(dir.filePath(name));
+      if (!tool.open(QIODevice::WriteOnly)) return false;
+      tool.write("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"" + dir.filePath(name + QStringLiteral(".args")).toUtf8() +
+                 "\"\n");
+      tool.close();
+      return tool.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    };
+    const auto recorded = [&dir](const QString& name) {
+      QFile arguments(dir.filePath(name + QStringLiteral(".args")));
+      return arguments.open(QIODevice::ReadOnly) ? arguments.readAll() : QByteArray();
+    };
+    const auto labelOf = [](const ActionRegistry& registry, const QString& id, const QString& path) {
+      for (const QVariant& value : registry.actionsForKind(false, false, path)) {
+        const QVariantMap row = value.toMap();
+        if (row.value(QStringLiteral("id")).toString() == id) return row.value(QStringLiteral("label")).toString();
+      }
+      return QString();
+    };
+    const QString source = dir.filePath(QStringLiteral("photo 雪.png"));
+    QImage image(8, 8, QImage::Format_RGB32);
+    image.fill(Qt::cyan);
+    QVERIFY(image.save(source, "PNG"));
+    const QByteArray before = fileHash(source);
+
+    {
+      ActionLauncher launcher;
+      ActionRegistry registry(&launcher);
+      QSignalSpy failed(&launcher, &ActionLauncher::failed);
+      QVERIFY(!registry.available(QStringLiteral("annotate")));
+      QVERIFY(!registry.available(QStringLiteral("view")));
+      QVERIFY(!registry.run(QStringLiteral("annotate"), source));
+      QVERIFY(!registry.run(QStringLiteral("view"), source));
+      QCOMPARE(failed.size(), 2);
+      QVERIFY2(failed.at(0).first().toString().contains(QStringLiteral("omasnap")),
+               qPrintable(failed.at(0).first().toString()));
+      QVERIFY2(failed.at(1).first().toString().contains(QStringLiteral("omaview")),
+               qPrintable(failed.at(1).first().toString()));
+      QCOMPARE(labelOf(registry, QStringLiteral("view"), source), QStringLiteral("Open in Media Viewer"));
+    }
+
+    QVERIFY(install(QStringLiteral("tensaku")));
+    QVERIFY(install(QStringLiteral("imv")));
+    {
+      ActionLauncher launcher;
+      ActionRegistry registry(&launcher);
+      QVERIFY(registry.run(QStringLiteral("annotate"), source));
+      QTRY_VERIFY(recorded(QStringLiteral("tensaku")).startsWith("--filename\n" + source.toUtf8() +
+                                                                 "\n--output-filename\n"));
+      QVERIFY(registry.run(QStringLiteral("view"), source));
+      QTRY_COMPARE(recorded(QStringLiteral("imv")), source.toUtf8() + '\n');
+      QCOMPARE(labelOf(registry, QStringLiteral("view"), source), QStringLiteral("View full size"));
+    }
+
+    QVERIFY(install(QStringLiteral("omasnap")));
+    QVERIFY(install(QStringLiteral("omaview")));
+    {
+      ActionLauncher launcher;
+      ActionRegistry registry(&launcher);
+      QVERIFY(registry.run(QStringLiteral("annotate"), source));
+      QTRY_COMPARE(recorded(QStringLiteral("omasnap")), "--file\n" + source.toUtf8() + '\n');
+      QVERIFY(registry.run(QStringLiteral("view"), source));
+      QTRY_COMPARE(recorded(QStringLiteral("omaview")), "open\n" + source.toUtf8() + '\n');
+      QCOMPARE(labelOf(registry, QStringLiteral("view"), source), QStringLiteral("Open in Media Viewer"));
+    }
+    QCOMPARE(fileHash(source), before);
   }
 
   // Corrections save a copy in the source's format, and a raw cannot be

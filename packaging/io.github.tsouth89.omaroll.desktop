@@ -2,7 +2,7 @@
 Type=Application
 Name=Omaroll
 GenericName=Media Library
-Comment=A fast, beautiful image and video viewer and media library
+Comment=Your photos, videos and screenshots in one library
 Exec=omaroll -- %F
 Icon=io.github.tsouth89.omaroll
 Terminal=false

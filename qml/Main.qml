@@ -1791,7 +1791,6 @@ ApplicationWindow {
         if (reason === "library") {
             const actions = ["add-folder", "open-file"]
             if (!DemoMode) actions.push("demo")
-            if (MimeDefaults.known && !MimeDefaults.imagesDefault) actions.push("set-default")
             return {
                 title: "No media yet",
                 detail: (Theme.omarchyAvailable
@@ -1907,9 +1906,6 @@ ApplicationWindow {
         case "demo":
             Actions.openDemo()
             break
-        case "set-default":
-            MimeDefaults.applyAsync(false, "all")
-            break
         }
         if (id.indexOf("clear") === 0 || id === "show-all") library.forceActiveFocus()
     }
@@ -1951,15 +1947,7 @@ ApplicationWindow {
                  && !(Captures.duplicatesOnly && Duplicates.scanning)
                  && !(Captures.similarOnly && Similarities.scanning)
         readonly property string reason: visible ? Captures.emptyReason : ""
-        readonly property var content: {
-            void MimeDefaults.known
-            void MimeDefaults.imagesDefault
-            return root.emptyState(reason)
-        }
-        onVisibleChanged: {
-            if (visible && Captures.emptyReason === "library" && !MimeDefaults.known)
-                MimeDefaults.refresh()
-        }
+        readonly property var content: root.emptyState(reason)
 
         Text {
             objectName: "libraryEmptyTitle"
@@ -2030,17 +2018,14 @@ ApplicationWindow {
                     objectName: "emptyAction_" + modelData
                     width: emptyGrid.wrapped ? emptyGrid.widest : implicitWidth
                     // Off behind a sheet: a sheet button over one must not press it too.
-                    enabled: !root.anySheetOpen && (modelData !== "set-default" || !MimeDefaults.busy)
+                    enabled: !root.anySheetOpen
                     active: index === 0
                     label: ({ "did-you-mean": "Did you mean \u201c" + Captures.didYouMean + "\u201d?",
                               "text-settings": "Text search settings",
                               "clear-search": "Clear search", "clear-filters": "Clear filters",
                               "show-all": "Show the whole library", "add-folder": "Add folder",
-                              "open-file": "Open file", "demo": "Try the demo library",
-                              "set-default": MimeDefaults.busy ? "Setting as default…"
-                                                               : "Set as default viewer" })[modelData]
-                    toolTip: ({ "set-default": "Open pictures and videos with Omaroll from the file manager",
-                                "demo": "A fictional library in a new window" })[modelData] || ""
+                              "open-file": "Open file", "demo": "Try the demo library" })[modelData]
+                    toolTip: ({ "demo": "A fictional library in a new window" })[modelData] || ""
                     onClicked: root.emptyAction(modelData)
                 }
             }
@@ -2058,7 +2043,7 @@ ApplicationWindow {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                text: "Float the viewer and keep it opaque, the way Omarchy treats imv and mpv?"
+                text: "Float the viewer, the way Omarchy floats its own Media Viewer?"
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
                 color: Theme.mutedText

@@ -12,11 +12,11 @@ and **About** in Settings lists every missing tool with its `pacman` command.
 | Recording | Open in mpv | `mpv` |
 | Recording | Save current frame | `ffmpeg`, from the viewer position |
 | Image | Add background | native, no external app required |
-| Screenshot | Annotate | `$OMARCHY_SCREENSHOT_EDITOR`; Tensaku by default |
+| Screenshot | Annotate | `$OMARCHY_SCREENSHOT_EDITOR`; Omasnap by default |
 | Image | Open in Omaframe | `omaframe`: annotation, borders, backgrounds and frames |
 | Screenshot | Extract and select text | `tesseract` |
 | Image | Convert · resize | `omarchy-transcode` |
-| Image | Edit · View | `pinta` · `imv` |
+| Image | Edit · Open in Media Viewer | `pinta` · `omaview` (`imv` where Omaview is not installed) |
 | Image | Set as background | `omarchy-theme-bg-set` |
 | Image | Copy QR content (only after detection) | `zbarimg` |
 | Image | Crop, rotate, resize · Copy region | native |
@@ -59,8 +59,10 @@ without automatically including RAW/JPEG companions.
 The image and video defaults, including whether slideshows include videos, can
 be changed in Settings.
 
-When `$OMARCHY_SCREENSHOT_EDITOR` is unset or set to `tensaku-edit`, Omaroll
-uses Tensaku directly with a new output path.
+When `$OMARCHY_SCREENSHOT_EDITOR` is unset or set to `tensaku-edit`, Annotate
+opens the picture in Omasnap, which saves what you draw as a new PNG in
+`~/Pictures/Screenshots` and leaves the source unchanged. Where Omasnap is not
+installed and Tensaku is, Omaroll runs Tensaku with a new output path.
 
 **Open in Omaframe** is available for existing images in the library and quick
 viewer. It opens the image in Omaframe's studio for annotation or a frame,

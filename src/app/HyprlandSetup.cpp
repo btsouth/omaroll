@@ -358,8 +358,8 @@ Result installRules(const QString& hyprDirectory) {
                          : QStringLiteral("Could not add the rules to ~/.config/hypr/hyprland.lua.")};
     }
   }
-  QString message = !already ? QStringLiteral("Window rules installed. New Omaroll windows open at "
-                                              "full opacity and the viewer floats.")
+  QString message = !already ? QStringLiteral("Window rules installed. New Omaroll viewers float, "
+                                              "centred.")
                     : existed ? QStringLiteral("Window rules are already installed.")
                               : QStringLiteral("Window rules restored: ~/.config/hypr/omaroll.lua "
                                                "was missing.");

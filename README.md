@@ -7,12 +7,14 @@
 [![CI](https://github.com/btsouth/omaroll/actions/workflows/ci.yml/badge.svg)](https://github.com/btsouth/omaroll/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-65b6a0.svg)](LICENSE)
 
-**A photo and video viewer as good-looking as the rest of Omarchy.**
+**Your photos, videos and screenshots in one library, made for Omarchy.**
 
-Double-click a picture or video and it opens in a viewer that follows your
-theme, with the rest of the folder an arrow key away. Press Enter for the
-library: photos, videos, PDFs, screenshots and recordings together, with albums,
-tags and search, even for the text inside pictures. Your files stay where they are.
+Omaroll gathers the pictures, videos, screenshots, recordings and PDFs already
+on your disk into one library that follows your theme, with albums, tags,
+ratings and search, even for the text inside pictures. Your files stay where
+they are. Omarchy's own apps keep opening a file you double-click: the Media
+Viewer for pictures and video, Papers for PDFs. Omaroll is where you find it
+again, and Enter on anything in the library shows it in Omaroll's own viewer.
 
 Everything works locally, without accounts or telemetry.
 
@@ -30,31 +32,28 @@ Everything works locally, without accounts or telemetry.
    curl -fsSL https://pkgs.btso.dev/install.sh | bash -s -- omaroll
    ```
 
-2. Make it the default for pictures and videos. `omaroll --unset-default` puts
-   the previous apps back.
-
-   ```bash
-   omaroll --set-default
-   ```
-
-3. Double-click a picture or video in your file manager, or run
-   `omaroll photo.jpg`. Run `omaroll` on its own for the library, where
-   `Ctrl+Shift+O` opens a file from the desktop's file chooser.
-4. Press `?` or `F1` in the library or the viewer for its shortcuts. Close any
+2. Open Omaroll from the app launcher, or run `omaroll`. Your Pictures and
+   Videos folders, screenshots and recordings are in the library at once, and
+   **Add folder** brings in any other. `Ctrl+Shift+O` opens a single file from
+   the desktop's file chooser.
+3. Press `?` or `F1` in the library or the viewer for its shortcuts. Close any
    open sheet or menu first.
-5. Optional: Omarchy dims every window a little. To keep pictures at full
-   opacity and float the viewer, add Omaroll's Hyprland rules.
-   `omaroll --remove-window-rules` takes them out, and Settings has the same
-   switch.
+4. Optional: Omaroll's viewer tiles like any other window. To float it,
+   centred, the way Omarchy floats its own Media Viewer, add Omaroll's Hyprland
+   rules. `omaroll --remove-window-rules` takes them out, and Settings has the
+   same switch.
 
    ```bash
    omaroll --install-window-rules
    ```
 
-| | Quick viewer | Library |
+5. Optional: to open pictures and videos from the file manager in Omaroll
+   instead of Omarchy's Media Viewer, see [Open files](#open-files).
+
+| | Library | Quick viewer |
 |---|---|---|
-| Dark | <img src="docs/viewer-dark.png" width="400" alt="The quick viewer showing a mountain lake in the Tokyo Night theme"> | <img src="docs/library-dark.png" width="400" alt="The library grid in the Tokyo Night theme"> |
-| Light | <img src="docs/viewer-light.png" width="400" alt="The quick viewer showing a mountain lake in the Catppuccin Latte theme"> | <img src="docs/library-light.png" width="400" alt="The library grid in the Catppuccin Latte theme"> |
+| Dark | <img src="docs/library-dark.png" width="400" alt="The library grid in the Tokyo Night theme"> | <img src="docs/viewer-dark.png" width="400" alt="The quick viewer showing a mountain lake in the Tokyo Night theme"> |
+| Light | <img src="docs/library-light.png" width="400" alt="The library grid in the Catppuccin Latte theme"> | <img src="docs/viewer-light.png" width="400" alt="The quick viewer showing a mountain lake in the Catppuccin Latte theme"> |
 
 [![Omaroll's library over the Ethereal theme. Click to play the demo](docs/demo-poster.webp)](https://btsouth.github.io/omaroll/docs/omaroll-demo.mp4?v=1.18.0)
 
@@ -117,7 +116,12 @@ gh attestation verify omaroll-1.20.1-1-x86_64.pkg.tar.zst --repo btsouth/omaroll
 
 ## Open files
 
-To make Omaroll the default for pictures and videos, run:
+Omaroll doesn't change which app opens a file you double-click. On Omarchy
+that stays its Media Viewer for pictures and video and Papers for PDFs, and
+folders keep opening in your file manager. Omaroll is in the file manager's
+**Open With** list for pictures and videos either way.
+
+If you'd rather double-click straight into Omaroll's viewer, run:
 
 ```bash
 omaroll --set-default
@@ -125,10 +129,9 @@ omaroll --set-default
 
 It prints how many types changed and the command that undoes it, even if some
 types could not be changed; add `--verbose` to list every type.
-`omaroll --unset-default` puts back the apps it replaced. PDFs open in your
-document viewer (Papers on Omarchy); if an older Omaroll was your PDF app, it
-gives PDFs back to the app it replaced, or to Papers, once. Folders keep
-opening in your file manager.
+`omaroll --unset-default` puts back the apps it replaced. PDFs aren't part of
+it: they always open in your document viewer, and if an older Omaroll was your
+PDF app, it gives PDFs back to the app it replaced, or to Papers, once.
 Settings has the same choice as **Set as default** and **Restore previous
 apps**, and says how many types changed and which apps were replaced.
 Restoring puts your `mimeapps.list` back as it was, and types you had set
@@ -307,7 +310,7 @@ The library offers actions for the current file or selection: trim, convert,
 annotate, extract text, add a background, set as the desktop background,
 print, send, rename and more. Omaroll handles organization and safe copies
 itself and hands specialist work to tools such as `omacut`,
-`omarchy-transcode`, Tensaku, Omaframe and Tesseract. An action whose tool is missing is greyed with the
+`omarchy-transcode`, Omasnap, Omaframe and Tesseract. An action whose tool is missing is greyed with the
 package to install, and **About** in Settings lists every missing tool with its
 `pacman` command.
 
@@ -390,11 +393,11 @@ Documents: PDF. Thumbnails, previews, and page counts use Poppler locally.
 ## Theme and window rules
 
 Omaroll paints its own translucent chrome from your theme and draws every
-thumbnail fully opaque on top. Omarchy dims all windows slightly by default,
-which would wash out the pictures, so Omaroll opts out the same way mpv, imv and
-Pinta do. Its rules also float the viewer, centred, the way Omarchy floats imv
-and mpv; the viewer then opens at most of the screen's size, and the library
-keeps its tile. To add them:
+thumbnail fully opaque on top. Omarchy leaves windows opaque unless you opt
+one in to transparency, so Omaroll's rules leave that alone. They float the
+viewer, centred, the way Omarchy floats its own Media Viewer; the viewer then
+opens at most of the screen's size, and the library keeps its tile. To add
+them:
 
 ```bash
 omaroll --install-window-rules
@@ -417,8 +420,7 @@ title also apply to it.
 ## First run
 
 With nothing in Pictures or Videos yet, the library offers **Add folder**,
-**Open file** (the desktop's file chooser), **Try the demo library** and, when
-Omaroll isn't already the default for pictures, **Set as default viewer**. Files
+**Open file** (the desktop's file chooser) and **Try the demo library**. Files
 stay where they are; Omaroll never moves or copies them. A search or filter
 that matches nothing says so and offers **Clear search** or **Clear filters**,
 rather than calling the folder empty.

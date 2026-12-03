@@ -1,15 +1,21 @@
 # Roadmap
 
-Omaroll should cover everyday media viewing and organization on Omarchy:
-open files quickly, find them again, make a quick correction, and share the
-result. Discovery stays read-only and core use stays offline.
+Omaroll is the photo, video and screenshot library for Omarchy. It sits beside
+Omarchy's own apps rather than replacing them: the Media Viewer (Omaview) opens
+a file you double-click and Papers reads PDFs, while Omaroll finds files again,
+organizes them, makes a quick correction and shares the result. Its own viewer
+serves the library. Discovery stays read-only and core use stays offline.
 
 See [project status](STATUS.md) for the latest release and current work.
 
 ## Current priorities
 
-- Refine the quick viewer and library together: navigation, search, selection,
-  clear feedback, and controls that work in narrow windows and both themes.
+- Make the library the reason to install Omaroll: navigation, search,
+  selection, organization and clear feedback, with controls that work in
+  narrow windows and both themes. The viewer gets fixes, not a race with
+  Omaview for features.
+- Hand work to Omarchy's own tools where one exists (Omacut, Omasnap, Omaview,
+  Papers, `omarchy-transcode`) and follow them as Omarchy changes.
 - Use the [continuous-input comparison](performance/2026-10-03-gallery-loading/README.md)
   when evaluating gallery scheduling. Preserve cached navigation and distinguish
   submitted frames from desktop presentation and physical audio.
@@ -42,6 +48,9 @@ Considered for 1.8.0 and left out; revisit only with a fresh decision:
 - **Offline Places from EXIF GPS.** Needs a bundled geodata table.
 - **A PDF reader in Omaroll.** PDFs are read in the document viewer (Papers on
   Omarchy); Omaroll lists, previews and searches them.
+- **Taking over Omarchy's defaults.** Omaroll no longer asks to become the app
+  that opens pictures and videos; `omaroll --set-default` stays for people who
+  want it.
 - **A duplicate/similar review flow.** Provided by the filters, Keep selected
   and compare.
 - **Target-monitor fullscreen.** Hyprland owns window placement.

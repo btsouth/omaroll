@@ -6,7 +6,7 @@
 #include <functional>
 
 // Omaroll's place in an Omarchy Hyprland config: its optional window rules
-// (full opacity and a floating viewer) and the screenshot key named on the
+// (a floating viewer) and the screenshot key named on the
 // first-run screen. Nothing here runs hyprctl or touches a running session.
 namespace HyprlandSetup {
 

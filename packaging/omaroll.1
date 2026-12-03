@@ -1,6 +1,6 @@
 .TH OMAROLL 1 "" "Omaroll" "User Commands"
 .SH NAME
-omaroll \- photo and video viewer and library for Omarchy
+omaroll \- photo, video and screenshot library for Omarchy
 .SH SYNOPSIS
 .B omaroll
 [\fIoptions\fR] [\fIfile\fR ... | \fIfolder\fR]
@@ -41,7 +41,8 @@ allowed). Overrides the saved resume position. A time that can't be read
 exits with status 2, with the reason on stderr and as a desktop notice.
 .TP
 .BR \-\-set\-default " [" \fIgroup\fR ]
-Use Omaroll for a group of file types:
+Open a group of file types with Omaroll from the file manager, instead of the
+desktop's own viewer (Omarchy's Media Viewer):
 .BR images ,
 .BR videos ,
 or
@@ -91,8 +92,8 @@ leave it unchanged and say so, naming the file.
 .TP
 .B \-\-install\-window\-rules
 Add Omaroll's Hyprland rules to
-.IR ~/.config/hypr :
-full opacity for its windows and a floating viewer. Needs Omarchy's Lua
+.IR ~/.config/hypr ,
+which float the viewer, centred. Opacity is left to Omarchy. Needs Omarchy's Lua
 Hyprland config. Settings has the same choice. A second viewer opened on the
 same workspace tiles with the first on purpose, so the two are not stacked.
 Each Omaroll does this for its own viewers. Normally one Omaroll holds them
@@ -169,7 +170,8 @@ omaroll \-\-render similar.png \-\-render\-view similar
 .SH ENVIRONMENT
 .TP
 .B OMARCHY_SCREENSHOT_EDITOR
-The annotation editor. Tensaku when unset.
+The annotation editor. Omasnap when unset, or Tensaku where Omasnap is not
+installed.
 .TP
 .B OMARCHY_OCR_LANGS
 Tesseract languages for text in pictures, joined with +. Default eng.
