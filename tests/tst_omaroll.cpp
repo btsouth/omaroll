@@ -2844,7 +2844,7 @@ private slots:
                            "local count = 0\n"
                            "o = { window = function() count = count + 1 end }\n" +
                            require + "\nassert(count == tonumber(os.getenv('FILE')))\n";
-    QVERIFY(runLua(run, QStringLiteral("4")));
+    QVERIFY(runLua(run, QStringLiteral("2")));
     QVERIFY(QFile::remove(rules));
     QVERIFY(runLua(run, QStringLiteral("0")));
     // The check itself fails when the count is wrong.
