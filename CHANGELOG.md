@@ -24,6 +24,20 @@
   is the only one installed.
 - View full size opens the picture in Omarchy's Media Viewer (Omaview), or in
   imv on Omarchy releases before it.
+- Omaroll's Hyprland window rules only float the viewer now. Omarchy leaves
+  windows opaque unless you opt one in to transparency, so the rules no longer
+  force Omaroll's windows opaque over that choice.
+
+### Fixed
+
+- The Screenshots source follows where Omasnap saves:
+  `OMASNAP_SCREENSHOT_DIR`, `OMARCHY_SCREENSHOT_DIR`, the `[output] directory`
+  in `omasnap.conf`, or `~/Pictures/Screenshots`. A folder set only in
+  Omasnap's settings was missed before.
+- Text in pictures is read in the languages Omasnap uses:
+  `OMASNAP_OCR_LANGS`, then `OMARCHY_OCR_LANGS`.
+- Show in file manager selects the file in Folio, Omarchy's file manager,
+  instead of only opening its folder.
 
 ## 1.20.1
 

@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -19,6 +20,11 @@ QString normalizedUserDir(QString value) {
   return QDir::cleanPath(value) == QDir::cleanPath(QDir::homePath()) ? QString() : value;
 }
 
+QString configHome() {
+  const QString configured = qEnvironmentVariable("XDG_CONFIG_HOME");
+  return configured.isEmpty() ? QDir::homePath() + QStringLiteral("/.config") : configured;
+}
+
 // XDG user dirs live in a shell-fragment file rather than anywhere Qt reads, and
 // QStandardPaths does not honour a relocated XDG_PICTURES_DIR on every setup, so
 // parse user-dirs.dirs directly. Values look like:
@@ -29,11 +35,7 @@ QString xdgUserDir(const QString& key) {
     return normalizedUserDir(configured);
   }
 
-  const QString configHome = qEnvironmentVariable("XDG_CONFIG_HOME").isEmpty()
-                                 ? QDir::homePath() + QStringLiteral("/.config")
-                                 : qEnvironmentVariable("XDG_CONFIG_HOME");
-
-  QFile file(configHome + QStringLiteral("/user-dirs.dirs"));
+  QFile file(configHome() + QStringLiteral("/user-dirs.dirs"));
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
     return {};
   }
@@ -66,13 +68,48 @@ QString resolve(const QString& override, const QString& xdgKey, const QString& f
   return QDir::homePath() + QLatin1Char('/') + fallbackLeaf;
 }
 
+// [output] directory in Omasnap's config, with ~ and $HOME expanded. Lines
+// starting with # or ; are comments, as Omasnap reads them.
+QString omasnapDirectory() {
+  QFile file(configHome() + QStringLiteral("/omasnap/omasnap.conf"));
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+  QTextStream stream(&file);
+  bool output = false;
+  while (!stream.atEnd()) {
+    const QString line = stream.readLine().trimmed();
+    if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || line.startsWith(QLatin1Char(';'))) continue;
+    if (line.startsWith(QLatin1Char('['))) {
+      output = line == QStringLiteral("[output]");
+      continue;
+    }
+    const qsizetype equals = line.indexOf(QLatin1Char('='));
+    if (!output || equals < 0 || line.left(equals).trimmed() != QStringLiteral("directory")) continue;
+    QString value = line.mid(equals + 1).trimmed();
+    if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"')))
+      value = value.mid(1, value.size() - 2);
+    if (value.isEmpty()) return {};
+    if (value == QStringLiteral("~") || value.startsWith(QStringLiteral("~/")))
+      value.replace(0, 1, QDir::homePath());
+    return normalizedUserDir(value);
+  }
+  return {};
+}
+
 } // namespace
 
 namespace CaptureLocations {
 
 QString screenshots() {
-  return resolve(QStringLiteral("OMARCHY_SCREENSHOT_DIR"), QStringLiteral("XDG_PICTURES_DIR"),
-                 QStringLiteral("Pictures"));
+  for (const char* variable : {"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR"}) {
+    const QString overridden = qEnvironmentVariable(variable);
+    if (!overridden.isEmpty()) return overridden;
+  }
+  const QString configured = omasnapDirectory();
+  if (!configured.isEmpty()) return configured;
+  // Omasnap's default. Older Omarchy saved screenshots straight into
+  // Pictures, which the Pictures root covers either way.
+  const QString screenshots = pictures() + QStringLiteral("/Screenshots");
+  return QFileInfo(screenshots).isDir() ? screenshots : pictures();
 }
 
 QString recordings() {
@@ -90,6 +127,14 @@ QString videos() {
 
 QString downloads() {
   return resolve({}, QStringLiteral("XDG_DOWNLOAD_DIR"), QStringLiteral("Downloads"));
+}
+
+QString ocrLanguages() {
+  for (const char* variable : {"OMASNAP_OCR_LANGS", "OMARCHY_OCR_LANGS"}) {
+    const QString configured = qEnvironmentVariable(variable).trimmed();
+    if (!configured.isEmpty()) return configured;
+  }
+  return QStringLiteral("eng");
 }
 
 } // namespace CaptureLocations

@@ -216,6 +216,37 @@ private slots:
     QTRY_VERIFY(QFileInfo::exists(scratch.filePath(QStringLiteral("folder.log"))));
     QVERIFY(unrelated.items.isEmpty());
   }
+  // Omarchy's Folio is not D-Bus activatable under its own name, but the
+  // generic FileManager1 service starts it, so the file is still selected.
+  void aFolderHandlerThatOwnsTheGenericServiceSelectsTheFile() {
+    const QString program = writeFile(QStringLiteral("test-folder-handler"), "#!/bin/sh\n");
+    QVERIFY(QFile::setPermissions(program, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    QVERIFY(QDir().mkpath(scratch.filePath(QStringLiteral("dbus-1/services"))));
+    const QString serviceFile = writeFile(QStringLiteral("dbus-1/services/org.freedesktop.FileManager1.service"),
+        "[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=" + program.toUtf8() + "\n");
+    QVERIFY(!serviceFile.isEmpty());
+    const auto removeService = qScopeGuard([&serviceFile] { QFile::remove(serviceFile); });
+    QVERIFY(!writeFile(QStringLiteral("applications/org.omaroll.TestFileManager.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Default folder handler\nExec=test-folder-handler %U\n").isEmpty());
+    FakeFileManager manager;
+    QVERIFY(serviceBus().registerService(genericService));
+    QVERIFY(serviceBus().registerObject(QStringLiteral("/org/freedesktop/FileManager1"), &manager,
+                                       QDBusConnection::ExportAllSlots));
+    ActionLauncher launcher(nullptr, clientBus());
+    QVERIFY(launcher.showInFolder(filePath));
+    QTRY_COMPARE(manager.items.size(), 1);
+    QCOMPARE(QUrl(manager.items.first()).toLocalFile(), filePath);
+    QVERIFY(!QFileInfo::exists(scratch.filePath(QStringLiteral("folder.log"))));
+
+    // Another program behind the generic service is left alone.
+    manager.items.clear();
+    QVERIFY(!writeFile(QStringLiteral("applications/org.omaroll.TestFileManager.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Default folder handler\nExec=xdg-open %U\n").isEmpty());
+    ActionLauncher other(nullptr, clientBus());
+    QVERIFY(other.showInFolder(filePath));
+    QTRY_VERIFY(QFileInfo::exists(scratch.filePath(QStringLiteral("folder.log"))));
+    QVERIFY(manager.items.isEmpty());
+  }
   // Open file in the empty library: the portal's chooser, and what was
   // chosen handed on to be opened. Cancelling opens nothing.
   void fileChooserHandsOnTheChosenFiles() {

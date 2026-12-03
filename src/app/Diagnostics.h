@@ -35,7 +35,7 @@ struct Sources {
   QString configHome;   // ~/.config
   std::function<bool(const QString&)> hasProgram;  // PATH lookup by default
   // Where tesseract looks for language data, and the languages Omaroll asks
-  // it for ($OMARCHY_OCR_LANGS, joined with +).
+  // it for ($OMASNAP_OCR_LANGS or $OMARCHY_OCR_LANGS, joined with +).
   QStringList tessdata = {QStringLiteral("/usr/share/tessdata")};
   // TESSDATA_PREFIX/tessdata, where tesseract doesn't look: only to say
   // when the data is there instead.

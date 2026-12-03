@@ -1,6 +1,7 @@
 #include "search/OcrIndex.h"
 
 #include "library/CaptureModel.h"
+#include "sources/CaptureLocations.h"
 
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -76,7 +77,7 @@ int usefulCharacterCount(const QString& text) {
 OcrIndex::OcrIndex(CaptureModel* model, QObject* parent)
     : QObject(parent), m_model(model),
       m_program(model ? QStandardPaths::findExecutable(QStringLiteral("tesseract")) : QString()),
-      m_languages(qEnvironmentVariable("OMARCHY_OCR_LANGS", QStringLiteral("eng"))),
+      m_languages(CaptureLocations::ocrLanguages()),
       m_parallelLimit(std::clamp(QThread::idealThreadCount() / 2, 2, 4)) {
   QStringList languages;
   for (const QString& language : m_languages.split(QLatin1Char('+'), Qt::SkipEmptyParts)) {

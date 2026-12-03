@@ -1,4 +1,5 @@
 #include "app/Diagnostics.h"
+#include "sources/CaptureLocations.h"
 #include "theme/OmarchyTheme.h"
 
 #include <QDir>
@@ -78,8 +79,8 @@ Sources Sources::system() {
     sources.tessdata = {prefix};
     sources.tessdataBelowPrefix = prefix + QStringLiteral("/tessdata");
   }
-  if (const QString languages = qEnvironmentVariable("OMARCHY_OCR_LANGS"); !languages.isEmpty()) {
-    sources.ocrLanguages = languages;
+  if (!qEnvironmentVariableIsEmpty("OMASNAP_OCR_LANGS") || !qEnvironmentVariableIsEmpty("OMARCHY_OCR_LANGS")) {
+    sources.ocrLanguages = CaptureLocations::ocrLanguages();
   }
   if (const QString drivers = qEnvironmentVariable("LIBVA_DRIVERS_PATH"); !drivers.isEmpty()) {
     sources.vaDrivers = drivers.split(QLatin1Char(':'), Qt::SkipEmptyParts);

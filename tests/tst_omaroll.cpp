@@ -3655,6 +3655,52 @@ private slots:
     }
   }
 
+  // Screenshots are where Omasnap saves them: its variable, Omarchy's, its
+  // config file, then its default under Pictures, then Pictures itself.
+  // OCR languages follow Omasnap's order too.
+  void screenshotsAndOcrLanguagesFollowOmasnap() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QList<QByteArray> names{"OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "XDG_PICTURES_DIR",
+                                  "XDG_CONFIG_HOME", "OMASNAP_OCR_LANGS", "OMARCHY_OCR_LANGS"};
+    QHash<QByteArray, QByteArray> previous;
+    for (const QByteArray& name : names) previous.insert(name, qgetenv(name.constData()));
+    const auto restore = qScopeGuard([&] {
+      for (const QByteArray& name : names) {
+        const QByteArray value = previous.value(name);
+        value.isNull() ? qunsetenv(name.constData()) : qputenv(name.constData(), value);
+      }
+    });
+    for (const QByteArray& name : names) qunsetenv(name.constData());
+    const QString pictures = dir.filePath(QStringLiteral("Pictures"));
+    QVERIFY(QDir().mkpath(pictures));
+    QVERIFY(qputenv("XDG_PICTURES_DIR", pictures.toUtf8()));
+    QVERIFY(qputenv("XDG_CONFIG_HOME", dir.filePath(QStringLiteral("config")).toUtf8()));
+
+    QCOMPARE(CaptureLocations::screenshots(), pictures);
+    QVERIFY(QDir().mkpath(pictures + QStringLiteral("/Screenshots")));
+    QCOMPARE(CaptureLocations::screenshots(), pictures + QStringLiteral("/Screenshots"));
+
+    QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("config/omasnap"))));
+    QFile config(dir.filePath(QStringLiteral("config/omasnap/omasnap.conf")));
+    QVERIFY(config.open(QIODevice::WriteOnly));
+    config.write("[editor]\ndirectory = /not/this\n[output]\n# directory = /nor/this\nautosave = true\n"
+                 "directory = " + dir.filePath(QStringLiteral("Captures")).toUtf8() + "\n[colors]\n");
+    config.close();
+    QCOMPARE(CaptureLocations::screenshots(), dir.filePath(QStringLiteral("Captures")));
+
+    QVERIFY(qputenv("OMARCHY_SCREENSHOT_DIR", "/omarchy/shots"));
+    QCOMPARE(CaptureLocations::screenshots(), QStringLiteral("/omarchy/shots"));
+    QVERIFY(qputenv("OMASNAP_SCREENSHOT_DIR", "/omasnap/shots"));
+    QCOMPARE(CaptureLocations::screenshots(), QStringLiteral("/omasnap/shots"));
+
+    QCOMPARE(CaptureLocations::ocrLanguages(), QStringLiteral("eng"));
+    QVERIFY(qputenv("OMARCHY_OCR_LANGS", "deu+eng"));
+    QCOMPARE(CaptureLocations::ocrLanguages(), QStringLiteral("deu+eng"));
+    QVERIFY(qputenv("OMASNAP_OCR_LANGS", "tha+eng"));
+    QCOMPARE(CaptureLocations::ocrLanguages(), QStringLiteral("tha+eng"));
+  }
+
   void automaticFoldersAreVisibleCoalescedAndReportAvailability() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

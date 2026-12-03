@@ -5,6 +5,7 @@
 #include "app/VideoPlayback.h"
 #include "edit/ImageEditor.h"
 #include "sources/CameraRaw.h"
+#include "sources/CaptureLocations.h"
 #include "sources/FileVersion.h"
 
 #include <QFile>
@@ -24,11 +25,8 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-QString ocrLanguages() {
-  // Same variable omarchy-capture-text honours.
-  const QString configured = qEnvironmentVariable("OMARCHY_OCR_LANGS");
-  return configured.isEmpty() ? u"eng"_s : configured;
-}
+// The languages Omasnap and omarchy-capture-text read.
+QString ocrLanguages() { return CaptureLocations::ocrLanguages(); }
 
 } // namespace
 

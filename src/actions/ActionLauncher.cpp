@@ -49,6 +49,36 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+
+// The program a desktop entry's or D-Bus service's Exec line starts, as an
+// installed path, or empty.
+QString execProgram(const QString& exec) {
+  const QStringList words = QProcess::splitCommand(exec);
+  if (words.isEmpty()) return {};
+  const QString found = QDir::isAbsolutePath(words.first()) ? words.first()
+                                                            : QStandardPaths::findExecutable(words.first());
+  const QString canonical = QFileInfo(found).canonicalFilePath();
+  return canonical.isEmpty() ? QString() : canonical;
+}
+
+// True when the generic org.freedesktop.FileManager1 service starts the same
+// program as the folder handler's |exec|, so asking that service to select a
+// file reaches the user's own file manager and no other.
+bool startsGenericFileManager(const QString& exec) {
+  const QString program = execProgram(exec);
+  if (program.isEmpty()) return false;
+  const QString file = QStandardPaths::locate(
+      QStandardPaths::GenericDataLocation, u"dbus-1/services/org.freedesktop.FileManager1.service"_s);
+  if (file.isEmpty()) return false;
+  QSettings service(file, QSettings::IniFormat);
+  service.beginGroup(u"D-BUS Service"_s);
+  return service.value(u"Name"_s).toString() == u"org.freedesktop.FileManager1"_s &&
+         execProgram(service.value(u"Exec"_s).toString()) == program;
+}
+
+} // namespace
+
 ActionLauncher::ActionLauncher(QObject* parent, std::optional<QDBusConnection> bus)
     : QObject(parent), m_bus(bus ? *bus : QDBusConnection::sessionBus()) {
   connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
@@ -129,6 +159,10 @@ bool ActionLauncher::showInFolder(const QString& path) {
         desktop.beginGroup(u"Desktop Entry"_s);
         if (desktop.value(u"DBusActivatable"_s, false).toBool()) {
           service = desktopId.chopped(8);
+        } else if (startsGenericFileManager(desktop.value(u"Exec"_s).toString())) {
+          // Omarchy's Folio is not D-Bus activatable under its own name, but
+          // it is the program the generic FileManager1 service starts.
+          service = u"org.freedesktop.FileManager1"_s;
         }
       }
     }
