@@ -125,7 +125,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(420, root.width - 60)
+        width: Math.min(420 * Theme.controlScale, root.width - 60)
         objectName: "collectionNamePanel"
         // Sized to what it holds, so the space under the buttons matches
         // the space over the title, with or without a message.
@@ -194,6 +194,9 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    elide: Text.ElideRight
                     visible: nameInput.text === ""
                     text: root.renaming ? "New name"
                           : root.mode === "smart" ? "Collection name"

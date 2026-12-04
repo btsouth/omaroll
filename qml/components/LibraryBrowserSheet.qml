@@ -346,7 +346,7 @@ FocusScope {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(640, root.width - (root.compact ? 28 : 50))
+        width: Math.min(640 * Theme.controlScale, root.width - (root.compact ? 28 : 50))
         height: Math.min(680, root.height - (root.compact ? 28 : 50))
         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
         color: root.shade(Theme.background, 0.98)
@@ -627,6 +627,28 @@ FocusScope {
                     // Measured with the counts, off screen, so the choice
                     // cannot feed back on itself.
                     readonly property bool countsShown: countedFacets.implicitWidth <= width
+                    // Where even the names do not fit, as with large text in
+                    // a narrow window, the segments share the row and elide.
+                    readonly property bool namesFit: namedFacets.implicitWidth <= width
+                    readonly property real segmentLimit: {
+                        let shownCount = 0
+                        for (let i = 0; i < 6; ++i) if (shown(i)) ++shownCount
+                        return namesFit ? Infinity : Math.floor(width / Math.max(1, shownCount))
+                    }
+
+                    Row {
+                        id: namedFacets
+                        visible: false
+                        Repeater {
+                            model: 6
+                            PillButton {
+                                required property int index
+                                visible: facetHolder.shown(index)
+                                segment: true
+                                label: facetHolder.labels[index]
+                            }
+                        }
+                    }
 
                     Row {
                         id: countedFacets
@@ -668,6 +690,7 @@ FocusScope {
                                     visible: facetHolder.shown(index)
                                     segment: true
                                     checkable: true
+                                    maximumWidth: facetHolder.segmentLimit
                                     label: facetHolder.labels[index]
                                     badge: facetHolder.countsShown ? count : -1
                                     accessibleName: label + ", " + root.formatCount(count)
@@ -779,6 +802,9 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    elide: Text.ElideRight
                     visible: folderSearch.text === ""
                     text: root.section === 0 ? "Find a folder"
                           : root.section === 1 ? "Find an album"

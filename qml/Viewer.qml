@@ -2341,7 +2341,7 @@ ApplicationWindow {
 
             Column {
                 id: errorColumn
-                width: Math.min(440, stage.width - 48)
+                width: Math.min(440 * Theme.controlScale, stage.width - 48)
                 spacing: 10
 
                 Icon {

@@ -89,7 +89,7 @@ Popup {
         if (Editors.setPreferred(id)) root.selectedId = id
     }
 
-    width: Math.min(500, parent.width - 60)
+    width: Math.min(500 * Theme.controlScale, parent.width - 60)
     height: Math.min(parent.height - 60, contentItem.implicitHeight + 44)
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
@@ -141,6 +141,7 @@ Popup {
             Text {
                 width: parent.width
                 text: "Open RAW in an editor"
+                wrapMode: Text.Wrap
                 font.family: Theme.fontFamily
                 font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
@@ -293,6 +294,9 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    elide: Text.ElideRight
                     visible: customInput.text === ""
                     text: "Custom command, for example rawtherapee {path}"
                     font.family: Theme.fontFamily

@@ -2635,7 +2635,7 @@ Item {
             anchors.topMargin: 6
             anchors.right: parent.right
             anchors.rightMargin: 10
-            width: Math.min(280, panel.width - 40)
+            width: Math.min(280 * Theme.controlScale, panel.width - 40)
             // As tall as its rows where the window has room; it scrolls only
             // when it has to.
             height: Math.max(140, Math.min(actions.contentHeight + 12,

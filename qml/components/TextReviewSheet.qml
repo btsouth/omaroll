@@ -113,7 +113,7 @@ Item {
     Rectangle {
         id: panel
         anchors.centerIn: parent
-        width: Math.min(700, root.width - 60)
+        width: Math.min(700 * Theme.controlScale, root.width - 60)
         height: Math.min(540, root.height - 60)
         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
         color: root.shade(Theme.background, 0.98)

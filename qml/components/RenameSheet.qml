@@ -73,7 +73,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(440, root.width - 60)
+        width: Math.min(440 * Theme.controlScale, root.width - 60)
         objectName: "renamePanel"
         // Sized to what it holds, so the space under the buttons matches
         // the space over the title, with or without a message.

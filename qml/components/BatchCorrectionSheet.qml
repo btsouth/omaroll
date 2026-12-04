@@ -112,7 +112,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(620, root.width - 60)
+        width: Math.min(620 * Theme.controlScale, root.width - 60)
         height: Math.min(root.height - 40, column.implicitHeight + 40)
         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
         color: root.shade(Theme.background, 0.97)

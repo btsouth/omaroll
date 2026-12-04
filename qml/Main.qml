@@ -1915,7 +1915,7 @@ ApplicationWindow {
     LoadingState {
         objectName: "libraryLoadingState"
         anchors.centerIn: library
-        width: Math.min(440, library.width - 40)
+        width: Math.min(440 * Theme.controlScale, library.width - 40)
         waiting: Captures.sourceCount === 0 && Library.scanning
     }
 
@@ -1924,7 +1924,7 @@ ApplicationWindow {
     LoadingState {
         objectName: "searchReadingState"
         anchors.centerIn: library
-        width: Math.min(440, library.width - 40)
+        width: Math.min(440 * Theme.controlScale, library.width - 40)
         readonly property bool documents: typeof DocumentText !== "undefined" && DocumentText.indexing
         waiting: Captures.count === 0 && !Library.scanning && Captures.searchReadsText
                  && (TextIndex.indexing || documents)
@@ -1938,7 +1938,7 @@ ApplicationWindow {
         id: emptyState
         objectName: "libraryEmptyState"
         anchors.centerIn: library
-        width: Math.min(440, library.width - 40)
+        width: Math.min(440 * Theme.controlScale, library.width - 40)
         spacing: 10
         visible: Captures.count === 0 && !Library.scanning
                  && !(TextIndex.indexing && Captures.searchReadsText)

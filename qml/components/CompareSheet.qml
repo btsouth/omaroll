@@ -207,6 +207,7 @@ Item {
             height: Math.round(50 * Theme.controlScale)
 
             Text {
+                id: compareTitle
                 anchors.left: parent.left
                 anchors.leftMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
@@ -217,8 +218,9 @@ Item {
                 color: Theme.brightForeground
             }
             Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 100
+                // At 100, or clear of a title that larger text has widened.
+                anchors.left: compareTitle.right
+                anchors.leftMargin: Math.max(16, 80 - compareTitle.width)
                 anchors.verticalCenter: parent.verticalCenter
                 // The zoom is relative to fitting each picture in its cell, so
                 // 1 is Fit, as the toolbar says, not the picture at 100%.
