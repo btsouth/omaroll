@@ -160,7 +160,9 @@ Item {
     readonly property bool kindsSegmented: root.width >= root.fixedRowWidth + kindSegments.implicitWidth
     readonly property real kindControlWidth: root.kindsSegmented ? kindSegments.implicitWidth
                                                                  : kindMenuButton.implicitWidth
-    readonly property int controlsHeight: 40
+    // A pill's height and 7 above and below it.
+    readonly property int pillHeight: Math.round(26 * Theme.controlScale)
+    readonly property int controlsHeight: pillHeight + 14
     implicitHeight: !root.shown ? 0
                     : controlsHeight + (chipRow.visible ? chipRow.height + 7 : 0)
     visible: root.shown
@@ -178,7 +180,7 @@ Item {
             objectName: "kindSegments"
             visible: root.kindsSegmented
             width: kindSegments.implicitWidth
-            height: Math.round(26 * Theme.controlScale)
+            height: root.pillHeight
             radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
             color: root.shade(Theme.foreground, 0.04)
             border.width: 1

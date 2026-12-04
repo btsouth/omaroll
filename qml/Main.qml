@@ -1332,7 +1332,7 @@ ApplicationWindow {
         objectName: "rowDatePill"
         parent: filters
         x: filters.rowSpareRight - implicitWidth
-        y: 7 + Math.round((26 - implicitHeight) / 2)
+        y: 7 + Math.round((filters.pillHeight - implicitHeight) / 2)
         z: 1
         visible: filters.visible && !datePill.visible && datePill.shown && interactive
                  && filters.rowSpareRight - filters.rowSpareLeft >= implicitWidth
