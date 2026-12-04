@@ -221,7 +221,10 @@ Item {
                 // At 100, or clear of a title that larger text has widened.
                 anchors.left: compareTitle.right
                 anchors.leftMargin: Math.max(16, 80 - compareTitle.width)
+                anchors.right: parent.right
+                anchors.rightMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
                 // The zoom is relative to fitting each picture in its cell, so
                 // 1 is Fit, as the toolbar says, not the picture at 100%.
                 text: root.imageCount + (root.imageCount === 1 ? " picture" : " pictures")
