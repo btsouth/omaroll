@@ -25,7 +25,9 @@ class ActionRegistry final : public QObject {
   Q_OBJECT
 
 public:
-  enum class Media { Still, Moving, Document, Visual, Printable, Raw, Any };
+  // Background is a picture, or a video in a container Omarchy plays as a
+  // live background; it needs the path to tell.
+  enum class Media { Still, Moving, Document, Visual, Printable, Raw, Background, Any };
 
   // How the handler's result reaches the user. Most tools open a window or
   // send their own notification; the two recognisers only print to stdout, so
@@ -116,13 +118,17 @@ public:
   Q_INVOKABLE bool appliesToKind(const QString& id, bool video, bool document,
                                  const QString& path = {}) const;
 
+  // A video Omarchy's shell plays as a background, by its name, as the shell
+  // decides it (Commons/Util.qml isVideoPath).
+  [[nodiscard]] static bool isBackgroundVideo(const QString& path);
+
 private:
   bool run(const QString& id, const QStringList& paths, const QVariantMap& placeholders = {});
   bool launch(const Definition& definition, const QStringList& arguments, const QString& output);
   void probeThenLaunch(const Definition& definition, const QStringList& arguments,
                        const QString& output);
   [[nodiscard]] static bool applies(const Definition& definition, bool video, bool document,
-                                    bool raw = false);
+                                    const QString& path = {});
   [[nodiscard]] const Definition* find(const QString& id) const;
   [[nodiscard]] static QList<Definition> buildTable();
   // Annotate and the full-size view pick between two tools. When the one

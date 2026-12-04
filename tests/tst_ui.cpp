@@ -9141,6 +9141,39 @@ private slots:
     QTest::keyClick(m_window, Qt::Key_Escape);
   }
 
+  // A video Omarchy can play as the desktop background is offered as one, in
+  // the grid's menu and the preview's; one it cannot play is not.
+  void videosOmarchyPlaysCanBeTheBackground() {
+    const auto ids = [](const QVariant& rows) {
+      QStringList out;
+      for (const QVariant& row : rows.value<QJSValue>().toVariant().toList())
+        out.append(row.toMap().value(QStringLiteral("id")).toString());
+      return out;
+    };
+    const QStringList playable = {QStringLiteral("mp4"), QStringLiteral("m4v"), QStringLiteral("mov"),
+                                  QStringLiteral("webm"), QStringLiteral("mkv"), QStringLiteral("avi")};
+    int backgroundRow = -1;
+    for (int row = 0; row < m_library->rowCount(); ++row) {
+      if (!m_library->isVideoAt(row)) continue;
+      QVariant single;
+      QVERIFY(QMetaObject::invokeMethod(m_window, "singleEntries", Q_RETURN_ARG(QVariant, single),
+                                        Q_ARG(QVariant, pathAt(row))));
+      const bool listed = playable.contains(QFileInfo(pathAt(row)).suffix().toLower());
+      QCOMPARE(ids(single).contains(QStringLiteral("background")), listed);
+      if (listed && backgroundRow < 0) backgroundRow = row;
+    }
+    QVERIFY2(backgroundRow >= 0, "no MP4, MKV or WebM in the test library");
+
+    openDetail(backgroundRow);
+    QQuickItem* detail = item("detail");
+    QTRY_VERIFY(detail->isVisible());
+    QVariant preview;
+    QVERIFY(QMetaObject::invokeMethod(detail, "visibleActions", Q_RETURN_ARG(QVariant, preview)));
+    QVERIFY(ids(preview).contains(QStringLiteral("background")));
+    invoke("dismissTopLayer");
+    QTRY_VERIFY(!detail->isVisible());
+  }
+
   // The Trash question says when .xmp sidecars go along, for one file and
   // for a selection.
   void trashPromptsNameTheSidecarsThatGoAlong() {

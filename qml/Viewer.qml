@@ -1241,7 +1241,7 @@ ApplicationWindow {
     // Handed-off actions the menu offers. Only what is installed and suits the
     // medium is shown.
     readonly property var stillActions: ["develop", "choose-editor", "copy", "open-with", "omaframe", "annotate", "edit", "background", "send", "print", "files"]
-    readonly property var videoActions: ["frame", "trim", "copy", "open-with", "play", "send", "files"]
+    readonly property var videoActions: ["frame", "trim", "copy", "open-with", "play", "send", "files", "background"]
     // Where each goes, in order; "|" is a separator between kinds of thing.
     readonly property var shareOrder: ["copy", "copy-path", "copy-name", "|", "open-with", "play", "files",
                                        "|", "send", "print", "background"]

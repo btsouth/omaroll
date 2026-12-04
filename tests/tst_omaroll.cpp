@@ -13559,6 +13559,47 @@ private slots:
     QFile log(logPath);
     QVERIFY(log.open(QIODevice::ReadOnly));
     QCOMPARE(QString::fromUtf8(log.readAll()), imagePath + QLatin1Char('\n'));
+
+    // A video Omarchy plays as a live background goes the same way, as it is.
+    const QString videoPath = dir.filePath(QStringLiteral("clip 'one' #2.MP4"));
+    QFile video(videoPath);
+    QVERIFY(video.open(QIODevice::WriteOnly));
+    video.write("not decoded here");
+    video.close();
+    QVERIFY(QFile::remove(logPath));
+    QVERIFY(registry.appliesToKind(QStringLiteral("background"), true, false, videoPath));
+    QVERIFY(registry.run(QStringLiteral("background"), videoPath));
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(logPath), 1000);
+    QFile videoLog(logPath);
+    QVERIFY(videoLog.open(QIODevice::ReadOnly));
+    QCOMPARE(QString::fromUtf8(videoLog.readAll()), videoPath + QLatin1Char('\n'));
+    QCOMPARE(reported.size(), 2);
+    QCOMPARE(reported.last().first().toString(), QStringLiteral("Set as current background"));
+  }
+
+  // Omarchy's shell plays these containers as a background (Commons/Util.qml
+  // isVideoPath); any other video would leave a blank desktop.
+  void backgroundActionOffersOnlyVideosOmarchyPlays() {
+    ActionRegistry registry(nullptr);
+    // Listed in the actions and accepted from a key or menu alike.
+    const auto offered = [&](const QString& path, bool video, bool document = false) {
+      bool listed = false;
+      for (const QVariant& row : registry.actionsForKind(video, document, path)) {
+        listed = listed || row.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("background");
+      }
+      const bool applies = registry.appliesToKind(QStringLiteral("background"), video, document, path);
+      return listed && applies ? 1 : !listed && !applies ? 0 : -1;
+    };
+    for (const char* name : {"a.mp4", "a.m4v", "a.mov", "a.webm", "a.mkv", "a.avi", "a.MKV", "a.WebM"}) {
+      QVERIFY2(offered(QStringLiteral("/videos/") + QLatin1String(name), true) == 1, name);
+    }
+    for (const char* name : {"a.ogv", "a.3gp", "a.mpg", "a.wmv", "a.flv", "a.ts", "a.mp4.part", "mp4"}) {
+      QVERIFY2(offered(QStringLiteral("/videos/") + QLatin1String(name), true) == 0, name);
+    }
+    QCOMPARE(offered(QString(), true), 0);
+    QCOMPARE(offered(QStringLiteral("/pictures/a.png"), false), 1);
+    QCOMPARE(offered(QString(), false), 1);
+    QCOMPARE(offered(QStringLiteral("/pictures/a.pdf"), false, true), 0);
   }
 
   void containingFolderUsesTheDefaultHandlerAndOneDirectoryArgument() {
