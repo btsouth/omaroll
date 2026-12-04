@@ -75,7 +75,7 @@ Rectangle {
                 anchors.centerIn: parent
                 text: root.frameLabel
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: "#ffffff"
             }
         }
@@ -89,7 +89,7 @@ Rectangle {
         anchors.bottomMargin: 3
         text: root.label
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         color: root.osd ? Osd.brightForeground : Theme.brightForeground
     }
 }

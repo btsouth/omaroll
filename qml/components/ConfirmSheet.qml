@@ -99,7 +99,7 @@ Item {
                 Accessible.name: text
                 text: root.title
                 font.family: Theme.fontFamily
-                font.pixelSize: 14
+                font.pixelSize: Math.round(14 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
                 wrapMode: Text.WordWrap
@@ -124,7 +124,7 @@ Item {
                     text: root.detail
                     textFormat: Text.PlainText
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.mutedText
                     // Words stay whole; a long path still breaks where it must.
                     wrapMode: Text.Wrap

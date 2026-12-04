@@ -27,7 +27,7 @@ Item {
                 required property string modelData
                 required property int index
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
                 text: modelData
                 visible: {

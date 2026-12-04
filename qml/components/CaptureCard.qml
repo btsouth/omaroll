@@ -306,7 +306,7 @@ Item {
             width: parent.width - 24
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            font.pixelSize: root.thumbnailFailed ? 12 : 22
+            font.pixelSize: Math.round((root.thumbnailFailed ? 12 : 22) * Theme.textScale)
             color: Theme.mutedText
         }
 
@@ -392,7 +392,7 @@ Item {
                 elide: centred ? Text.ElideNone
                        : root.ocrSnippet === "" && root.folderLabel !== "" ? Text.ElideLeft : Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: root.thumbnailReady ? "#ffffff" : Theme.foreground
                 opacity: 0.90
             }
@@ -410,7 +410,7 @@ Item {
             text: root.fileName
             elide: Text.ElideMiddle
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: root.thumbnailReady ? "#ffffff" : Theme.foreground
         }
 
@@ -433,7 +433,7 @@ Item {
             readonly property bool compact: root.rating > 1 && root.sizeLabel !== ""
                 && whenText.implicitWidth + 8 + sizeText.implicitWidth + 8 + fullStars.advanceWidth > metadataRow.width
             text: compact ? "★" + root.rating : "★".repeat(root.rating)
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: root.thumbnailReady ? Theme.yellow : Theme.foreground
         }
 
@@ -458,7 +458,7 @@ Item {
                 text: root.dateShown && root.dateLabel !== "" ? root.dateLabel + " · " + root.timeLabel
                                                                : root.timeLabel
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: root.thumbnailReady ? "#ffffff" : Theme.foreground
                 opacity: 1
@@ -471,7 +471,7 @@ Item {
                 visible: whenText.implicitWidth + 8 + implicitWidth <= metadataRow.room
                 text: root.sizeLabel
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: root.thumbnailReady ? "#ffffff" : Theme.foreground
                 opacity: 0.82
             }
@@ -495,7 +495,7 @@ Item {
                 anchors.centerIn: parent
                 text: root.rawFormat
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: "#ffffff"
             }
@@ -518,7 +518,7 @@ Item {
                 anchors.centerIn: parent
                 text: "Looser match"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: "#ffffff"
             }
             ThemedToolTip {
@@ -546,7 +546,7 @@ Item {
                 anchors.centerIn: parent
                 text: "PDF"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: "#ffffff"
             }
@@ -567,7 +567,7 @@ Item {
                 anchors.centerIn: parent
                 text: (scrubTimer.running ? "◉ " : "▶ ") + root.kindLabel
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: "#ffffff"
             }
         }
@@ -578,7 +578,7 @@ Item {
             anchors.margins: 8
             visible: root.favorite
             text: "★"
-            font.pixelSize: 15
+            font.pixelSize: Math.round(15 * Theme.textScale)
             color: Theme.yellow
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.6)
@@ -619,7 +619,7 @@ Item {
                 anchors.centerIn: parent
                 visible: root.checked
                 text: "✓"
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 font.weight: Font.Bold
                 color: Theme.background
             }
@@ -640,7 +640,7 @@ Item {
                 anchors.centerIn: parent
                 text: root.dragPaths.length + " files"
                 font.family: Theme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Theme.textScale)
                 font.weight: Font.Bold
                 color: Theme.background
             }

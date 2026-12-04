@@ -6,6 +6,8 @@ FocusScope {
     id: root
 
     property real paneWidth: Settings.folderSidebarWidth
+    // A folder row; taller for larger text.
+    readonly property int rowHeight: Math.round(34 * Theme.controlScale)
     readonly property bool menuOpen: folderMenu.visible || collections.menuOpen
     readonly property bool foldersOpen: Settings.sidebarSections.indexOf("folders") >= 0
     property var expandedPathsBeforeReset: []
@@ -168,7 +170,7 @@ FocusScope {
         property bool keyboardCurrent: activeFocus && root.keyboardShown
         signal activate()
         signal toggle()
-        implicitHeight: 34
+        implicitHeight: root.rowHeight
         radius: Math.min(6, Theme.cornerRadius)
         color: active ? root.shade(Theme.accent, 0.18)
                  : mouse.containsMouse ? root.shade(Theme.foreground, 0.07) : "transparent"
@@ -186,11 +188,11 @@ FocusScope {
             id: indicator
             x: 6 + rowItem.indentation
             anchors.verticalCenter: parent.verticalCenter
-            width: 18
+            width: Math.round(18 * Theme.controlScale)
             text: rowItem.branch ? (rowItem.expanded ? "▾" : "▸") : ""
             color: Theme.mutedText
             font.family: Theme.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Math.round(14 * Theme.textScale)
         }
         Text {
             anchors.left: indicator.right
@@ -200,7 +202,7 @@ FocusScope {
             text: rowItem.label
             elide: Text.ElideMiddle
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             color: Theme.foreground
         }
         Text {
@@ -210,7 +212,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             text: rowItem.count >= 0 ? Number(rowItem.count).toLocaleString(Qt.locale(), "f", 0) : ""
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Theme.mutedText
         }
         MouseArea {
@@ -279,7 +281,7 @@ FocusScope {
         SidebarHeader {
             objectName: "sidebarPinnedHeader"
             width: parent.width
-            height: 28
+            height: Math.round(28 * Theme.controlScale)
             label: "Pinned"
             collapsible: false
         }
@@ -287,7 +289,7 @@ FocusScope {
             id: pinnedList
             width: parent.width
             // Whole rows.
-            height: Math.min(pinnedRows.height, Math.max(34, Math.floor(root.height / 4 / 34) * 34))
+            height: Math.min(pinnedRows.height, Math.max(root.rowHeight, Math.floor(root.height / 4 / root.rowHeight) * root.rowHeight))
             contentWidth: width
             contentHeight: pinnedRows.height
             clip: true
@@ -322,7 +324,7 @@ FocusScope {
     // want more; a short or empty tree gives the rest of its share up.
     readonly property real collectionsRoom: Math.max(0, addFolder.y - 8 - pinnedSection.y
                                                     - pinnedSection.height - 8 - foldersHeader.height - 8)
-    readonly property real treeWants: root.foldersOpen ? tree.rows * 34 + 16 : 0
+    readonly property real treeWants: root.foldersOpen ? tree.rows * root.rowHeight + 16 : 0
     SidebarCollections {
         id: collections
         objectName: "sidebarCollectionsPane"
@@ -391,8 +393,8 @@ FocusScope {
         anchors.margins: 8
         // Down to Add folder, ending on a row's edge when the rows run on.
         readonly property real room: Math.max(0, addFolder.y - 8 - y)
-        readonly property real gutter: rows * 34 > room + 0.5 ? 10 : 0
-        height: rows * 34 > room ? Math.floor(room / 34) * 34 : room
+        readonly property real gutter: rows * root.rowHeight > room + 0.5 ? 10 : 0
+        height: rows * root.rowHeight > room ? Math.floor(room / root.rowHeight) * root.rowHeight : room
         visible: root.foldersOpen
         clip: true
         model: FolderTree
@@ -402,7 +404,7 @@ FocusScope {
         pointerNavigationEnabled: false
         columnWidthProvider: function(column) { return tree.width - tree.gutter }
         onGutterChanged: forceLayout()
-        rowHeightProvider: function(row) { return 34 }
+        rowHeightProvider: function(row) { return root.rowHeight }
         boundsBehavior: Flickable.StopAtBounds
         Accessible.role: Accessible.Tree
         Accessible.name: "Library folders"
@@ -500,7 +502,7 @@ FocusScope {
         popupType: Popup.Item
         background: Rectangle {
             objectName: "sidebarFolderMenuBackground"
-            implicitWidth: 220
+            implicitWidth: Math.round(220 * Theme.controlScale)
             color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 1)
             border.width: 1
             border.color: root.shade(Theme.foreground, 0.16)
@@ -508,12 +510,12 @@ FocusScope {
         }
         delegate: MenuItem {
             id: menuItem
-            height: 30
+            height: Math.round(30 * Theme.controlScale)
             contentItem: Text {
                 text: menuItem.text
                 color: menuItem.highlighted ? Theme.brightForeground : Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 verticalAlignment: Text.AlignVCenter
                 leftPadding: 12
                 rightPadding: 12

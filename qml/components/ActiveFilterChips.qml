@@ -108,7 +108,7 @@ Flow {
             id: chip
             required property var modelData
             objectName: "filterChip-" + modelData.key
-            height: 24
+            height: Math.round(24 * Theme.controlScale)
             // 8 px each side of the row, so the clear button never touches the edge.
             width: Math.min(root.width, chipRow.implicitWidth + 16)
             radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
@@ -126,7 +126,7 @@ Flow {
                     anchors.verticalCenter: parent.verticalCenter
                     text: chip.modelData.kind
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                 }
                 Text {
@@ -135,7 +135,7 @@ Flow {
                     text: chip.modelData.label
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     font.weight: Font.DemiBold
                     color: Theme.brightForeground
                 }
@@ -164,7 +164,7 @@ Flow {
                         anchors.centerIn: parent
                         text: "×"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Theme.textScale)
                         color: Theme.foreground
                     }
                     HoverHandler { id: clearHover }
@@ -189,13 +189,13 @@ Flow {
         id: clearAllButton
         objectName: "filterChipsClearAll"
         visible: root.chips.length >= 2
-        height: 24
+        height: Math.round(24 * Theme.controlScale)
         verticalAlignment: Text.AlignVCenter
         leftPadding: 4
         rightPadding: 4
         text: "Clear all"
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         font.underline: clearAllHover.hovered || activeFocus
         color: Theme.accent
         activeFocusOnTab: true

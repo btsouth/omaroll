@@ -170,7 +170,7 @@ Rectangle {
                 maximumLineCount: 3
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Osd.brightForeground
             }
@@ -184,7 +184,7 @@ Rectangle {
                 }).join("  ·  ")
                 wrapMode: Text.Wrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
             }
 
@@ -195,7 +195,7 @@ Rectangle {
                 text: root.headerDate
                 wrapMode: Text.Wrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
             }
 
@@ -206,7 +206,7 @@ Rectangle {
                 visible: root.loading
                 text: "Reading details…"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
             }
 
@@ -221,7 +221,7 @@ Rectangle {
                     text: modelData
                     wrapMode: Text.Wrap
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Osd.foreground
                 }
             }
@@ -289,7 +289,7 @@ Rectangle {
                     text: root.status
                     wrapMode: Text.Wrap
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: root.status === Settings.organizationError ? Osd.error : Osd.mutedText
                     Accessible.role: Accessible.AlertMessage
                     Accessible.name: root.status
@@ -301,7 +301,7 @@ Rectangle {
                     visible: root.statusUndoId > 0 && Settings.latestUndoId === root.statusUndoId
                     text: "Undo"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     font.underline: true
                     color: Osd.accent
                     activeFocusOnTab: visible
@@ -342,7 +342,7 @@ Rectangle {
                 text: "In " + root.folder
                 elide: Text.ElideMiddle
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 font.underline: folderMouse.containsMouse || activeFocus
                 color: folderMouse.containsMouse || activeFocus ? Osd.accent : Osd.mutedText
                 activeFocusOnTab: true
@@ -387,7 +387,7 @@ Rectangle {
                 text: "Target: " + root.resolvedPath
                 elide: Text.ElideMiddle
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
                 Accessible.role: Accessible.StaticText
                 Accessible.name: "Target: " + root.resolvedPath

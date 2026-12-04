@@ -178,7 +178,7 @@ Item {
             objectName: "kindSegments"
             visible: root.kindsSegmented
             width: kindSegments.implicitWidth
-            height: 26
+            height: Math.round(26 * Theme.controlScale)
             radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
             color: root.shade(Theme.foreground, 0.04)
             border.width: 1
@@ -286,7 +286,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        height: 30
+        height: Math.round(30 * Theme.controlScale)
         // Gives way entirely rather than squeeze to a few letters.
         visible: width >= 110
         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
@@ -322,7 +322,7 @@ Item {
             verticalAlignment: TextInput.AlignVCenter
             clip: true
             font.family: Theme.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: Math.round(13 * Theme.textScale)
             color: Theme.foreground
             selectionColor: root.shade(Theme.accent, 0.5)
             selectedTextColor: Theme.brightForeground
@@ -402,7 +402,7 @@ Item {
             visible: search.text === "" && !search.activeFocus
             text: (TextIndex.available ? "Search names and text" : "Search") + "   /"
             font.family: Theme.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: Math.round(13 * Theme.textScale)
             color: Theme.mutedText
         }
     }
@@ -452,7 +452,7 @@ Item {
         dim: false
 
         background: Rectangle {
-            implicitWidth: 170
+            implicitWidth: Math.round(170 * Theme.controlScale)
             color: Theme.background
             border.width: 1
             border.color: root.shade(Theme.foreground, 0.16)
@@ -467,7 +467,7 @@ Item {
                 required property var modelData
                 readonly property bool current: Captures.kindFilter === modelData.kind
 
-                height: 30
+                height: Math.round(30 * Theme.controlScale)
                 text: modelData.label
                 Accessible.name: text
                 // The row's colour and weight mark the choice. Not checkable:
@@ -484,7 +484,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: kindRow.modelData.label
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         font.weight: kindRow.current ? Font.DemiBold : Font.Normal
                         color: kindRow.current ? Theme.accent : Theme.foreground
                     }
@@ -494,7 +494,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.sectionShortcut(kindRow.modelData.key)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
                 }
@@ -518,7 +518,7 @@ Item {
         dim: false
 
         background: Rectangle {
-            implicitWidth: 150
+            implicitWidth: Math.round(150 * Theme.controlScale)
             color: Theme.background
             border.width: 1
             border.color: root.shade(Theme.foreground, 0.16)
@@ -533,7 +533,7 @@ Item {
                 required property int index
                 required property string modelData
 
-                height: 30
+                height: Math.round(30 * Theme.controlScale)
                 text: modelData
                 Accessible.name: text
                 // As in the kind menu: marked by colour and weight, no tick.
@@ -544,7 +544,7 @@ Item {
                 contentItem: Text {
                     text: sortRow.modelData
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     font.weight: Captures.sortMode === sortRow.index ? Font.DemiBold : Font.Normal
                     color: Captures.sortMode === sortRow.index ? Theme.accent : Theme.foreground
                     verticalAlignment: Text.AlignVCenter

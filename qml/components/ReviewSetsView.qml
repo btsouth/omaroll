@@ -43,7 +43,7 @@ FocusScope {
     // so tiles read their capture again.
     property int revision: 0
     property bool revisionPending: false
-    readonly property int headerHeight: 40
+    readonly property int headerHeight: Math.round(40 * Theme.controlScale)
     readonly property var sections: Captures.sectionRows
     readonly property bool reviewMode: sections.mode === 2
     readonly property int setCount: sections.sectionCount
@@ -478,7 +478,7 @@ FocusScope {
             anchors.centerIn: parent
             text: root.scrubLabel
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             font.weight: Font.DemiBold
             color: Theme.brightForeground
         }
@@ -496,7 +496,7 @@ FocusScope {
         id: reviewSummary
         Item {
             width: list.width
-            height: 44
+            height: Math.round(44 * Theme.controlScale)
 
             Text {
                 id: summary
@@ -515,7 +515,7 @@ FocusScope {
                       : root.setCount + (root.setCount === 1 ? " similar set" : " similar sets")
                         + " · review before removing anything"
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Theme.mutedText
             }
             SimilarStrictnessPicker {
@@ -578,7 +578,7 @@ FocusScope {
                     elide: Text.ElideRight
                     text: rowItem.label
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * Theme.textScale)
                     font.weight: Font.DemiBold
                     color: Theme.brightForeground
                     Accessible.ignored: true
@@ -592,7 +592,7 @@ FocusScope {
                     elide: Text.ElideRight
                     text: rowItem.detail
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                     Accessible.ignored: true
                 }
@@ -618,7 +618,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !root.reviewMode
                     width: visible ? selectBox.width + selectText.implicitWidth + 14 : 0
-                    height: 26
+                    height: Math.round(26 * Theme.controlScale)
                     // 0 none, 1 some, 2 all of the section is selected.
                     readonly property int selection: {
                         void root.host.checkedSet
@@ -652,7 +652,7 @@ FocusScope {
                             anchors.centerIn: parent
                             visible: selectControl.selection === 2
                             text: "✓"
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             font.weight: Font.Bold
                             color: Theme.background
                         }
@@ -671,7 +671,7 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Select"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: selectHover.hovered || selectControl.selection === 2 ? Theme.accent : Theme.mutedText
                     }
                     HoverHandler { id: selectHover }

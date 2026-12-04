@@ -144,7 +144,7 @@ Column {
                 readonly property bool album: modelData.kind === "album"
                 readonly property bool fromFile: modelData.fromFile === true
                 objectName: "organizationChip_" + modelData.kind + "_" + modelData.name
-                height: 24
+                height: Math.round(24 * Theme.controlScale)
                 width: Math.min(root.width, chipRow.implicitWidth + 16)
                 radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 12) : 3
                 color: chip.fromFile ? "transparent"
@@ -189,7 +189,7 @@ Column {
                         text: chip.modelData.name
                         elide: Text.ElideMiddle
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         color: root.textColour
                     }
                     Item {

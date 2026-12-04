@@ -135,7 +135,7 @@ Item {
             Text {
                 text: "Correct " + root.fileCount + (root.fileCount === 1 ? " file" : " files")
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -148,7 +148,7 @@ Item {
                         + "The originals are never changed."
                         + (root.hasAnimation ? " Animated pictures save only their first frame." : "")
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
@@ -212,7 +212,7 @@ Item {
                     readOnly: true
                     wrapMode: TextEdit.Wrap
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.red
                     background: null
                 }

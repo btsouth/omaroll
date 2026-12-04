@@ -2359,7 +2359,7 @@ ApplicationWindow {
                     text: root.errorTitle
                     readonly property bool plain: Session.isVideo && !root.failureKnown
                     font.family: Theme.fontFamily
-                    font.pixelSize: plain ? 13 : 15
+                    font.pixelSize: Math.round((plain ? 13 : 15) * Theme.textScale)
                     font.weight: plain ? Font.Normal : Font.DemiBold
                     color: plain ? Theme.red : Theme.brightForeground
                     Accessible.role: Accessible.StaticText
@@ -2373,7 +2373,7 @@ ApplicationWindow {
                     wrapMode: Text.WordWrap
                     text: root.errorDetail
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.mutedText
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
@@ -2583,7 +2583,7 @@ ApplicationWindow {
                     text: Session.fileName
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * Theme.textScale)
                     font.weight: Font.DemiBold
                     color: root.stageShowsMedia ? Osd.brightForeground : Theme.brightForeground
                     Accessible.role: Accessible.StaticText
@@ -2612,7 +2612,7 @@ ApplicationWindow {
                     visible: Session.count > 1
                     text: (Session.index + 1) + " / " + Session.count
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: root.stageShowsMedia ? Osd.foreground : Theme.foreground
                 }
             }
@@ -2815,7 +2815,7 @@ ApplicationWindow {
                      : root.fitMode === "shrink" ? "Fit without enlarging" : "Fit")
                     + "  ·  " + root.zoomPercent + "%"
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Osd.brightForeground
         }
         Timer {
@@ -2873,7 +2873,7 @@ ApplicationWindow {
             elide: Text.ElideRight
             text: root.status
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             color: Osd.accent
             Accessible.ignored: true
         }
@@ -2936,7 +2936,7 @@ ApplicationWindow {
                 maximumLineCount: 4
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Osd.foreground
             }
         }

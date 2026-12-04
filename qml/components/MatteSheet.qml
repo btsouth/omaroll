@@ -122,7 +122,7 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 54
+            height: Math.round(54 * Theme.controlScale)
 
             Text {
                 id: title
@@ -131,7 +131,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Add background"
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -146,7 +146,7 @@ Item {
                 elide: Text.ElideMiddle
                 text: Matte.busy ? "Saving…" : root.saveMessage !== "" ? root.saveMessage : root.animated ? "Animation: saves a still first frame" : root.fileName
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
         }
@@ -187,7 +187,7 @@ Item {
                       ? (root.previewProblem !== "" ? root.previewProblem : "Could not read this file")
                       : "Composing…"
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: preview.status === Image.Error ? Theme.red : Theme.mutedText
             }
         }
@@ -247,7 +247,7 @@ Item {
                         anchors.bottomMargin: 4
                         text: chip.modelData
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: root.selected === chip.index ? Theme.accent : Theme.mutedText
                     }
 
@@ -267,7 +267,7 @@ Item {
             // Cancel and Copy and save; drop them onto their own line instead.
             readonly property bool stacked: width < shapeControls.implicitWidth
                                                     + saveControls.implicitWidth + 64
-            height: stacked ? 92 : 56
+            height: Math.round((stacked ? 92 : 56) * Theme.controlScale)
 
             Row {
                 id: shapeControls

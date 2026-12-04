@@ -14,7 +14,7 @@ Text {
     wrapMode: Text.WordWrap
     text: "Looking for pictures and videos…"
     font.family: Theme.fontFamily
-    font.pixelSize: 13
+    font.pixelSize: Math.round(13 * Theme.textScale)
     color: Theme.mutedText
     Accessible.role: Accessible.StaticText
     Accessible.name: text

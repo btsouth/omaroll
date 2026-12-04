@@ -51,7 +51,7 @@ Item {
         id: labelMetrics
         text: root.label
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Math.round(12 * Theme.textScale)
         font.weight: root.active || root.floating ? Font.DemiBold : Font.Normal
     }
 
@@ -59,7 +59,7 @@ Item {
                    : Math.min(root.maximumWidth, labelMetrics.advanceWidth
                            + (root.badge >= 0 ? badgeText.implicitWidth + 6 : 0)
                            + (floating ? 26 : 22))
-    implicitHeight: floating ? 34 : 26
+    implicitHeight: Math.round((floating ? 34 : 26) * Theme.controlScale)
 
     Behavior on opacity { NumberAnimation { duration: 120 } }
 
@@ -114,7 +114,7 @@ Item {
                 width: Math.max(0, content.width - (badgeText.visible ? badgeText.implicitWidth + content.spacing : 0))
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 font.weight: root.active || root.floating ? Font.DemiBold : Font.Normal
                 color: root.active ? root.brightColour
                                    : (root.floating ? root.textColour
@@ -129,7 +129,7 @@ Item {
                 visible: root.badge >= 0
                 text: root.badge
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: root.shade(root.active ? root.brightColour : root.textColour, 0.5)
             }
         }

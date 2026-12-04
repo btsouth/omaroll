@@ -95,7 +95,7 @@ Item {
                 width: parent.width
                 text: "Send to a machine"
                 font.family: Theme.fontFamily
-                font.pixelSize: 14
+                font.pixelSize: Math.round(14 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -106,7 +106,7 @@ Item {
                       ? root.paths[0].substring(root.paths[0].lastIndexOf("/") + 1)
                       : root.paths.length + " files"
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Theme.mutedText
                 elide: Text.ElideMiddle
             }
@@ -119,7 +119,7 @@ Item {
                 visible: Tailscale.peers.length === 0
                 text: Tailscale.busy ? "Asking Tailscale…" : Tailscale.error
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Tailscale.busy ? Theme.mutedText : Theme.red
                 wrapMode: Text.WordWrap
             }
@@ -136,7 +136,7 @@ Item {
                         required property int index
                         required property var modelData
                         width: parent.width
-                        height: 34
+                        height: Math.round(34 * Theme.controlScale)
                         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                         color: root.current === index
                                ? root.shade(Theme.accent, 0.16)
@@ -155,7 +155,7 @@ Item {
                             text: peerRow.modelData.name
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * Theme.textScale)
                             color: root.current === peerRow.index ? Theme.accent : Theme.foreground
                         }
 
@@ -166,7 +166,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             text: peerRow.modelData.os
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.mutedText
                         }
 

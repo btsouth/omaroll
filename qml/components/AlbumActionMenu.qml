@@ -25,7 +25,9 @@ Popup {
     padding: 6
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     parent: host.contentItem
-    width: Math.min(320, host.width - 16)
+    width: Math.min(Math.round(320 * Theme.controlScale), host.width - 16)
+    // Rows and the filter field are this tall; both hold a line of text.
+    readonly property int rowHeight: Math.round(30 * Theme.controlScale)
     // One size for as long as it is open, set when it opens from every row:
     // filtering shortens the list inside it rather than the menu, so the
     // menu neither jumps nor resizes while typing.
@@ -100,7 +102,7 @@ Popup {
         // window holds.
         const rows = Settings.organizationFor(menu.targetPaths).length + 2
         const room = host.contentItem.height - menu.topMargin - menu.bottomMargin
-        menu.openHeight = Math.max(120, Math.min(room, 30 + 6 + rows * 30 + 2 * menu.padding))
+        menu.openHeight = Math.max(120, Math.min(room, menu.rowHeight + 6 + rows * menu.rowHeight + 2 * menu.padding))
         menu.open()
         list.currentIndex = -1
         // Upward when the space below cannot hold it.
@@ -256,7 +258,7 @@ Popup {
 
         Rectangle {
             width: parent.width
-            height: 30
+            height: menu.rowHeight
             radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 4) : 3
             color: host.shade(Theme.foreground, 0.06)
             border.width: 1
@@ -276,7 +278,7 @@ Popup {
                 // album name is cut, and its create row says so.
                 maximumLength: menu.tagLimit
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Theme.foreground
                 selectionColor: host.shade(Theme.accent, 0.5)
                 selectedTextColor: Theme.brightForeground
@@ -295,7 +297,7 @@ Popup {
                 text: "Filter or name a new album or tag"
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Theme.mutedText
             }
         }
@@ -304,7 +306,7 @@ Popup {
             id: list
             objectName: "organizeList"
             width: parent.width
-            height: Math.max(0, menu.availableHeight - 36)
+            height: Math.max(0, menu.availableHeight - menu.rowHeight - 6)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: menu.rows
@@ -330,7 +332,7 @@ Popup {
                             : modelData.name !== "" ? "organizeCreate_" + modelData.kind
                             : modelData.kind === "album" ? "albumMenuNewAlbum" : "albumMenuNewTag"
                 width: ListView.view.width
-                height: 30
+                height: menu.rowHeight
                 radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 3) : 0
                 color: row.current || rowMouse.containsMouse ? host.shade(Theme.foreground, 0.09) : "transparent"
                 border.width: row.current && list.activeFocus ? 1 : 0
@@ -396,7 +398,7 @@ Popup {
                           : row.modelData.name
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: row.modelData.create ? Theme.accent
                            : row.current ? Theme.brightForeground : Theme.foreground
                 }
@@ -421,7 +423,7 @@ Popup {
                                ? row.modelData.count + " of " + menu.targetPaths.length + "  " : "")
                               + (row.modelData.kind === "album" ? "Album" : "Tag")
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
                 }

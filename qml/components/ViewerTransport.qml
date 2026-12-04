@@ -114,7 +114,7 @@ Rectangle {
         anchors.verticalCenterOffset: root.stacked ? 19 : 0
         text: root.clock(root.position)
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         color: Osd.foreground
     }
 
@@ -308,7 +308,7 @@ Rectangle {
         anchors.verticalCenterOffset: root.stacked ? 19 : 0
         text: root.clock(root.duration)
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         color: Osd.mutedText
     }
 
@@ -353,7 +353,7 @@ Rectangle {
             }
             anchors.verticalCenter: parent.verticalCenter
             width: speedLabel.implicitWidth + 16
-            height: 30
+            height: Math.round(30 * Theme.controlScale)
             radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, height / 2) : 3
             color: speedMouse.containsMouse ? Osd.hover : "transparent"
             border.width: activeFocus ? 2 : 0
@@ -364,7 +364,7 @@ Rectangle {
                 anchors.centerIn: parent
                 text: speedButton.rateLabel
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 font.weight: Math.abs(root.rate - 1) > 0.01 ? Font.DemiBold : Font.Normal
                 color: Math.abs(root.rate - 1) > 0.01 ? Osd.accent : Osd.foreground
             }

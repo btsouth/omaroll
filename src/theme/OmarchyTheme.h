@@ -14,6 +14,14 @@ class OmarchyTheme final : public QObject {
   Q_PROPERTY(int cornerRadius READ cornerRadius NOTIFY themeChanged)
   Q_PROPERTY(int gapsOut READ gapsOut NOTIFY themeChanged)
   Q_PROPERTY(qreal surfaceAlpha READ surfaceAlpha NOTIFY themeChanged)
+  // Omarchy's text size (`omarchy display text size`), in pixels, and its
+  // ratio to the 12 px default. Every font size in the interface is a base
+  // size times textScale. controlScale is the same ratio but never below 1:
+  // rows, pills and bars that hold text grow with larger text and keep their
+  // size, and their pointer targets, for smaller text.
+  Q_PROPERTY(int textSize READ textSize NOTIFY themeChanged)
+  Q_PROPERTY(qreal textScale READ textScale NOTIFY themeChanged)
+  Q_PROPERTY(qreal controlScale READ controlScale NOTIFY themeChanged)
   Q_PROPERTY(
       QColor surfaceBackground READ surfaceBackground NOTIFY themeChanged)
   Q_PROPERTY(QColor accent READ accent NOTIFY themeChanged)
@@ -48,6 +56,13 @@ public:
   [[nodiscard]] int cornerRadius() const;
   [[nodiscard]] int gapsOut() const;
   [[nodiscard]] qreal surfaceAlpha() const;
+  [[nodiscard]] int textSize() const;
+  [[nodiscard]] qreal textScale() const;
+  [[nodiscard]] qreal controlScale() const;
+
+  static constexpr int DefaultTextSize = 12;
+  static constexpr int MinimumTextSize = 9;
+  static constexpr int MaximumTextSize = 20;
   [[nodiscard]] QColor surfaceBackground() const;
 
   [[nodiscard]] QColor accent() const;
@@ -96,6 +111,9 @@ private:
                                                const QString &section,
                                                const QString &key,
                                                const QColor &fallback);
+  [[nodiscard]] static int readSectionInt(const QString &path,
+                                         const QString &section,
+                                         const QString &key, int fallback);
   [[nodiscard]] static QColor
   parsedColor(const Values &values, const QString &key, const QColor &fallback);
   [[nodiscard]] static QString resolvedMonospaceFamily();
@@ -123,6 +141,7 @@ private:
   int m_cornerRadius = 10;
   int m_gapsOut = 5;
   qreal m_surfaceAlpha = 0.82;
+  int m_textSize = DefaultTextSize;
   QColor m_surfaceBackground;
 
   QColor m_accent;

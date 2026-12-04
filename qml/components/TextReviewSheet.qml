@@ -134,7 +134,7 @@ Item {
             anchors.margins: 22
             text: "Extract text"
             font.family: Theme.fontFamily
-            font.pixelSize: 15
+            font.pixelSize: Math.round(15 * Theme.textScale)
             font.weight: Font.DemiBold
             color: Theme.brightForeground
         }
@@ -148,7 +148,7 @@ Item {
             text: root.fileName + "  ·  edits here do not change the image"
             elide: Text.ElideMiddle
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Theme.mutedText
         }
 
@@ -182,7 +182,7 @@ Item {
                     persistentSelection: true
                     padding: 6
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * Theme.textScale)
                     color: Theme.foreground
                     selectionColor: root.shade(Theme.accent, 0.52)
                     selectedTextColor: Theme.brightForeground
@@ -200,7 +200,7 @@ Item {
                       : root.errorMessage !== "" ? root.errorMessage
                       : "No text found"
                 font.family: Theme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Theme.textScale)
                 color: root.errorMessage !== "" ? Theme.red : Theme.mutedText
             }
         }
@@ -212,10 +212,10 @@ Item {
             anchors.right: title.right
             anchors.bottom: controls.top
             anchors.bottomMargin: 10
-            height: 16
+            height: Math.round(16 * Theme.controlScale)
             text: root.copyMessage
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Theme.accent
             Accessible.role: Accessible.StaticText
             Accessible.name: text

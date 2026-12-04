@@ -204,7 +204,7 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 50
+            height: Math.round(50 * Theme.controlScale)
 
             Text {
                 anchors.left: parent.left
@@ -212,7 +212,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Compare"
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -226,7 +226,7 @@ Item {
                       + "  ·  " + (root.zoom === 1 && root.panX === 0 && root.panY === 0
                                    ? "Fit" : Math.round(root.zoom * 100) + "% of fit")
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
         }
@@ -428,7 +428,7 @@ Item {
                                             anchors.centerIn: parent
                                             text: "Largest"
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: 11
+                                            font.pixelSize: Math.round(11 * Theme.textScale)
                                             font.weight: Font.DemiBold
                                             color: Theme.background
                                         }
@@ -438,7 +438,7 @@ Item {
                                         elide: Text.ElideMiddle
                                         text: cell.modelData.substring(cell.modelData.lastIndexOf("/") + 1)
                                         font.family: Theme.fontFamily
-                                        font.pixelSize: 11
+                                        font.pixelSize: Math.round(11 * Theme.textScale)
                                         font.weight: Font.DemiBold
                                         color: Theme.brightForeground
                                     }
@@ -449,7 +449,7 @@ Item {
                                     elide: Text.ElideRight
                                     text: root.factLine(cell.modelData)
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: Math.round(11 * Theme.textScale)
                                     color: Theme.foreground
                                 }
                                 Text {
@@ -458,7 +458,7 @@ Item {
                                     text: root.facts[cell.modelData] !== undefined
                                           ? root.facts[cell.modelData].folder : ""
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: Math.round(11 * Theme.textScale)
                                     color: Theme.mutedText
                                 }
                             }

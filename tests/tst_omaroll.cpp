@@ -4307,6 +4307,103 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(theme.surfaceAlpha(), 0.73, 1500);
   }
 
+  void themeTextSizeDefaultsToTwelve() {
+    QTemporaryDir state;
+    QTemporaryDir config;
+    QVERIFY(state.isValid());
+    QVERIFY(config.isValid());
+
+    OmarchyTheme theme(state.path(), config.path());
+    QCOMPARE(theme.textSize(), 12);
+    QCOMPARE(theme.textScale(), 1.0);
+    QCOMPARE(theme.controlScale(), 1.0);
+  }
+
+  void themeTextSizeFollowsOmarchyLive() {
+    QTemporaryDir state;
+    QTemporaryDir config;
+    QVERIFY(state.isValid());
+    QVERIFY(config.isValid());
+
+    const QString themePath = state.filePath(QStringLiteral("omarchy/current/theme"));
+    QVERIFY(QDir().mkpath(themePath));
+    QFile colors(themePath + QStringLiteral("/colors.toml"));
+    QVERIFY(colors.open(QIODevice::WriteOnly | QIODevice::Text));
+    colors.write("background = \"#101820\"\nforeground = \"#f0f0f0\"\n");
+    colors.close();
+    // The theme's own size, beside a same-named key in another section that
+    // must not be read.
+    QFile shell(themePath + QStringLiteral("/shell.toml"));
+    QVERIFY(shell.open(QIODevice::WriteOnly | QIODevice::Text));
+    shell.write("[bar]\nbase-size = 19\n\n[font]\nbase-size = 14 # theme\n");
+    shell.close();
+
+    OmarchyTheme theme(state.path(), config.path());
+    QCOMPARE(theme.textSize(), 14);
+    QCOMPARE(theme.textScale(), 14.0 / 12.0);
+    QCOMPARE(theme.controlScale(), 14.0 / 12.0);
+
+    // `omarchy display text size 16` writes the user's override, which wins
+    // over the theme and applies without a restart.
+    const QString userRoot = config.filePath(QStringLiteral("omarchy"));
+    QVERIFY(QDir().mkpath(userRoot));
+    QSignalSpy changed(&theme, &OmarchyTheme::themeChanged);
+    const auto writeUser = [&](const QByteArray &content) {
+      QFile userShell(userRoot + QStringLiteral("/shell.toml"));
+      QVERIFY(userShell.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+      userShell.write(content);
+    };
+    writeUser("[launcher]\nbackground-alpha = 0.9\n\n[font]\nbase-size = 16\n");
+    QTRY_COMPARE_WITH_TIMEOUT(theme.textSize(), 16, 3000);
+    QVERIFY(changed.count() >= 1);
+    QCOMPARE(theme.textScale(), 16.0 / 12.0);
+
+    // Out of Omarchy's range is held to it.
+    writeUser("[font]\nbase-size = 40\n");
+    QTRY_COMPARE_WITH_TIMEOUT(theme.textSize(), 20, 3000);
+    writeUser("[font]\nbase-size = 3\n");
+    QTRY_COMPARE_WITH_TIMEOUT(theme.textSize(), 9, 3000);
+    QCOMPARE(theme.textScale(), 0.75);
+    // Smaller text keeps the controls at their size.
+    QCOMPARE(theme.controlScale(), 1.0);
+
+    // A value that is not a whole number is ignored: the theme's size holds.
+    writeUser("[font]\nbase-size = 13\n");
+    QTRY_COMPARE_WITH_TIMEOUT(theme.textSize(), 13, 3000);
+    writeUser("[font]\nbase-size = large\n");
+    QTRY_COMPARE_WITH_TIMEOUT(theme.textSize(), 14, 3000);
+    writeUser("[font]\nbase-size = 15.5\n");
+    theme.reload();
+    QCOMPARE(theme.textSize(), 14);
+    writeUser("[font]\nbase-size = \"18\"\n");
+    QTRY_COMPARE_WITH_TIMEOUT(theme.textSize(), 18, 3000);
+
+    // `omarchy display text size reset` removes the line.
+    writeUser("[font]\n");
+    QTRY_COMPARE_WITH_TIMEOUT(theme.textSize(), 14, 3000);
+    QVERIFY(QFile::remove(userRoot + QStringLiteral("/shell.toml")));
+    theme.reload();
+    QCOMPARE(theme.textSize(), 14);
+  }
+
+  void themeTextSizeWorksWithoutAnOmarchyTheme() {
+    QTemporaryDir state;
+    QTemporaryDir config;
+    QVERIFY(state.isValid());
+    QVERIFY(config.isValid());
+    const QString userRoot = config.filePath(QStringLiteral("omarchy"));
+    QVERIFY(QDir().mkpath(userRoot));
+    QFile userShell(userRoot + QStringLiteral("/shell.toml"));
+    QVERIFY(userShell.open(QIODevice::WriteOnly | QIODevice::Text));
+    userShell.write("[font]\nbase-size = 20\n");
+    userShell.close();
+
+    OmarchyTheme theme(state.path(), config.path());
+    QVERIFY(!theme.omarchyAvailable());
+    QCOMPARE(theme.textSize(), 20);
+    QCOMPARE(theme.controlScale(), 20.0 / 12.0);
+  }
+
   void albumsFollowMovesAndNeverGuessBetweenDuplicates() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

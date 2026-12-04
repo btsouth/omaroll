@@ -69,7 +69,7 @@ FocusScope {
     component GroupTitle: Text {
         width: parent ? parent.width : 0
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Math.round(12 * Theme.textScale)
         font.weight: Font.DemiBold
         color: Theme.foreground
         Accessible.role: Accessible.Heading
@@ -415,7 +415,7 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "Browse library"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: Math.round(15 * Theme.textScale)
                             font.weight: Font.DemiBold
                             color: Theme.brightForeground
                         }
@@ -435,7 +435,7 @@ FocusScope {
                               + " Choices combine, so a folder and a date narrow together."
                         wrapMode: Text.WordWrap
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
 
@@ -579,7 +579,7 @@ FocusScope {
                             text: root.folderMessage
                             wrapMode: Text.WordWrap
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.mutedText
                         }
                     }
@@ -647,7 +647,7 @@ FocusScope {
                         id: facetFrame
                         objectName: "browseFacetSegments"
                         width: Math.min(parent.width, facetSegments.implicitWidth)
-                        height: 26
+                        height: Math.round(26 * Theme.controlScale)
                         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                         color: root.shade(Theme.foreground, 0.04)
                         border.width: 1
@@ -744,7 +744,7 @@ FocusScope {
                 id: searchBox
                 y: facetGroup.y + facetGroup.height + contentArea.spacing
                 width: parent.width
-                height: 34
+                height: Math.round(34 * Theme.controlScale)
                 radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                 color: root.shade(Theme.foreground, 0.06)
                 border.width: 1
@@ -761,7 +761,7 @@ FocusScope {
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.foreground
                     selectionColor: root.shade(Theme.accent, 0.5)
                     selectedTextColor: Theme.brightForeground
@@ -787,7 +787,7 @@ FocusScope {
                           : root.section === 5 ? "Find a camera or lens"
                                                : "Find a smart collection"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.mutedText
                 }
             }
@@ -811,7 +811,7 @@ FocusScope {
                 header: Text {
                     objectName: "libraryChoicesEmpty"
                     width: choices.width
-                    height: visible ? 48 : 0
+                    height: visible ? Math.round(48 * Theme.controlScale) : 0
                     visible: choices.count === 0
                     text: root.query !== ""
                           ? (root.section === 0 ? "No matching folders"
@@ -830,7 +830,7 @@ FocusScope {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                 }
 
@@ -882,7 +882,7 @@ FocusScope {
                     readonly property real indent: dateChoice && modelData.type === "day"
                                                    ? 18 : 18 * tagDepth
                     width: choices.width - 10
-                    height: 48
+                    height: Math.round(48 * Theme.controlScale)
                     radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                     color: rowHover.hovered || ListView.isCurrentItem
                            ? root.shade(Theme.foreground, 0.08) : "transparent"
@@ -913,7 +913,7 @@ FocusScope {
                             }
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             font.weight: choiceRow.selectedChoice ? Font.DemiBold : Font.Normal
                             color: choiceRow.selectedChoice ? Theme.accent : Theme.foreground
                         }
@@ -935,7 +935,7 @@ FocusScope {
                                     + (choiceRow.itemCount === 1 ? " item" : " items")
                             elide: Text.ElideMiddle
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.mutedText
                         }
                     }

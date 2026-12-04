@@ -33,7 +33,7 @@ Rectangle {
               + (TextIndex.indexing ? "" : TextIndex.pauseReason !== ""
                                        ? " (" + TextIndex.pauseReason.toLowerCase() + ")" : "")
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         color: Theme.mutedText
     }
 
@@ -47,7 +47,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         text: "Text settings"
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         font.underline: linkHover.hovered || link.activeFocus
         color: Theme.accent
         activeFocusOnTab: root.visible

@@ -982,13 +982,13 @@ ApplicationWindow {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 58
+        height: Math.round(58 * Theme.controlScale)
         enabled: !root.anySheetOpen && !albumActionMenu.visible
 
         // What the title and status want: the status at its natural width,
         // up to a cap, so the selection count is never cut short. In a narrow
         // window with a selection the app's name gives way to the count.
-        readonly property real statusNeed: Math.min(statusText.implicitWidth, 280)
+        readonly property real statusNeed: Math.min(statusText.implicitWidth, 280 * Theme.controlScale)
         readonly property real requiredWidth: {
             let width = settingsButton.implicitWidth + headerActions.spacing
             if (library.checkedCount > 0) {
@@ -1048,7 +1048,7 @@ ApplicationWindow {
                 visible: header.appTitleShown
                 text: "Omaroll"
                 font.family: Theme.fontFamily
-                font.pixelSize: 17
+                font.pixelSize: Math.round(17 * Theme.textScale)
                 font.weight: Font.Bold
                 color: Theme.brightForeground
                 Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutQuad } }
@@ -1058,7 +1058,7 @@ ApplicationWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: header.appTitleShown
                 width: 1
-                height: 16
+                height: Math.round(16 * Theme.controlScale)
                 color: root.shade(Theme.foreground, 0.18)
             }
 
@@ -1117,7 +1117,7 @@ ApplicationWindow {
                            : root.formatCount(shown) + " of " + root.formatCount(total) + noun
                 }
                 font.family: Theme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Theme.textScale)
                 color: library.checkedCount > 0 ? Theme.accent : Theme.mutedText
                 Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutQuad } }
             }
@@ -1131,8 +1131,8 @@ ApplicationWindow {
             anchors.left: headerTitle.right
             anchors.leftMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, Math.min(440, headerActions.x - 16 - x))
-            height: 30
+            width: Math.max(0, Math.min(440 * Theme.controlScale, headerActions.x - 16 - x))
+            height: Math.round(30 * Theme.controlScale)
         }
 
         Row {
@@ -1349,7 +1349,7 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         visible: !root.folderSidebarVisible
-        height: visible && pins.hasPins ? 42 : 0
+        height: visible && pins.hasPins ? Math.round(42 * Theme.controlScale) : 0
         enabled: !root.anySheetOpen
 
         PinnedFolders {
@@ -1956,7 +1956,7 @@ ApplicationWindow {
             wrapMode: Text.WordWrap
             text: emptyState.content.title
             font.family: Theme.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: Math.round(16 * Theme.textScale)
             font.weight: Font.DemiBold
             color: Theme.brightForeground
             Accessible.role: Accessible.Heading
@@ -1971,7 +1971,7 @@ ApplicationWindow {
             wrapMode: Text.WordWrap
             text: emptyState.content.detail
             font.family: Theme.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: Math.round(13 * Theme.textScale)
             color: Theme.mutedText
             Accessible.role: Accessible.StaticText
             Accessible.name: text
@@ -2045,7 +2045,7 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 text: "Float the viewer and keep pictures fully opaque?"
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Theme.mutedText
             }
             Row {
@@ -2093,7 +2093,7 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 32
+        height: Math.round(32 * Theme.controlScale)
 
         Rectangle {
             anchors.top: parent.top
@@ -2128,7 +2128,7 @@ ApplicationWindow {
                   ? making
                   : ""
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: notice.text !== "" && notice.text === Settings.organizationError ? Theme.red
                    : notice.text !== "" || making !== "" ? Theme.accent : Theme.mutedText
             Behavior on color { ColorAnimation { duration: 180 } }
@@ -2145,7 +2145,7 @@ ApplicationWindow {
             anchors.right: helpHint.left
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            height: 16
+            height: Math.round(16 * Theme.controlScale)
             visible: notice.text === "" && Actions.pendingOutputs.length === 0 && !root.libraryEmpty
         }
 
@@ -2179,7 +2179,7 @@ ApplicationWindow {
             text: Library.scanning ? "Scanning…" : ShortcutCatalog.sequence("library", "help")[0] + " Help"
             MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: root.showShortcutHelp() }
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Theme.mutedText
         }
     }

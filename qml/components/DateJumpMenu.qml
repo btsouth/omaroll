@@ -18,7 +18,7 @@ Popup {
     padding: 6
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     parent: host.contentItem
-    width: Math.min(260, host.width - 16)
+    width: Math.min(Math.round(260 * Theme.controlScale), host.width - 16)
     height: Math.min(list.contentHeight + topPadding + bottomPadding, host.height - 80)
     margins: 8
 
@@ -165,7 +165,7 @@ Popup {
             readonly property bool year: modelData.kind === "year"
             objectName: "dateJumpRow_" + modelData.key + (year ? "_year" : "")
             width: list.width
-            height: year ? 30 : 28
+            height: Math.round((year ? 30 : 28) * Theme.controlScale)
             radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 4) : 0
             color: ListView.isCurrentItem ? menu.shade(Theme.foreground, 0.09)
                    : mouse.containsMouse ? menu.shade(Theme.foreground, 0.05) : "transparent"
@@ -185,7 +185,7 @@ Popup {
                 text: rowItem.modelData.label
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 font.weight: rowItem.year ? Font.DemiBold : Font.Normal
                 color: rowItem.year ? Theme.brightForeground : Theme.foreground
             }
@@ -196,7 +196,7 @@ Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Number(rowItem.modelData.count).toLocaleString(Qt.locale(), "f", 0)
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
             MouseArea {

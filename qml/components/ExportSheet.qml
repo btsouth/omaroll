@@ -99,7 +99,7 @@ Item {
                       ? (root.isVideo ? "Convert video" : "Convert picture")
                       : "Convert " + root.paths.length + (root.isVideo ? " videos" : " pictures")
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -110,14 +110,14 @@ Item {
                       + (root.hasAnimation ? " Animated pictures save only their first frame." : "")
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
             Text {
                 text: "Format"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
@@ -137,7 +137,7 @@ Item {
             Text {
                 text: "Maximum size"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 

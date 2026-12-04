@@ -58,7 +58,7 @@ Item {
             width: Math.max(0, pill.width - 22)
             elide: Text.ElideRight
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             font.weight: Font.DemiBold
             color: Theme.brightForeground
 

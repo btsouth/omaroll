@@ -39,7 +39,7 @@ MenuItem {
     readonly property bool chosen: row.checked === true
     Accessible.checkable: choice
     Accessible.checked: chosen
-    height: separator ? 9 : needsTool ? 46 : 30
+    height: separator ? 9 : Math.round((needsTool ? 46 : 30) * Theme.controlScale)
     opacity: enabled || separator ? 1 : 0.55
     arrow: null
     indicator: null
@@ -71,11 +71,11 @@ MenuItem {
                            : submenuArrow.visible ? submenuArrow.left : parent.right
             anchors.rightMargin: shortcutLabel.visible || submenuArrow.visible ? 8 : 12
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: entry.needsTool ? -7 : 0
+            anchors.verticalCenterOffset: entry.needsTool ? -Math.round(7 * Theme.controlScale) : 0
             text: entry.text
             elide: Text.ElideRight
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             color: entry.row.id === "trash" ? entry.danger
                    : entry.highlighted ? Osd.brightForeground : Osd.foreground
         }
@@ -90,7 +90,7 @@ MenuItem {
             text: "Needs " + (entry.row.hint || "")
             elide: Text.ElideRight
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Osd.mutedText
         }
         Text {
@@ -101,7 +101,7 @@ MenuItem {
             anchors.verticalCenter: parent.verticalCenter
             text: entry.shortcutText
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Osd.mutedText
         }
         Icon {

@@ -154,12 +154,12 @@ Rectangle {
             objectName: root.namePrefix + "ZoomLevel"
             visible: !root.compact && root.zoomText !== ""
             // A fixed width, so the bar does not shift as the number changes.
-            width: 44
+            width: Math.round(44 * Theme.controlScale)
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignHCenter
             text: root.zoomText
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             color: Osd.mutedText
             Accessible.role: Accessible.StaticText
             Accessible.name: "Zoom " + root.zoomText

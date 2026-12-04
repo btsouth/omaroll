@@ -215,7 +215,7 @@ Item {
             Text {
                 text: section.title
                 font.family: Theme.fontFamily
-                font.pixelSize: 14
+                font.pixelSize: Math.round(14 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
                 Accessible.role: Accessible.Heading
@@ -243,7 +243,7 @@ Item {
             text: listed.label
             elide: Text.ElideRight
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             font.weight: Font.DemiBold
             color: Theme.foreground
         }
@@ -252,7 +252,7 @@ Item {
             text: listed.path
             elide: Text.ElideMiddle
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             color: listed.available ? Theme.mutedText : Theme.red
         }
     }
@@ -288,7 +288,7 @@ Item {
             Text {
                 text: "Settings"
                 font.family: Theme.fontFamily
-                font.pixelSize: 16
+                font.pixelSize: Math.round(16 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
                 Accessible.role: Accessible.Heading
@@ -300,7 +300,7 @@ Item {
                 text: "Omaroll reads the folders Omarchy already writes captures to. "
                       + "Rename and deletion happen only when you request them."
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Theme.mutedText
             }
         }
@@ -322,7 +322,7 @@ Item {
             anchors.top: headerRule.bottom
             anchors.topMargin: 14
             x: 14
-            width: 168
+            width: Math.round(168 * Theme.controlScale)
             spacing: 2
 
             Repeater {
@@ -335,7 +335,7 @@ Item {
                     readonly property bool current: root.currentSection === index
                     objectName: "settingsIndex_" + index
                     width: sectionIndex.width
-                    height: 30
+                    height: Math.round(30 * Theme.controlScale)
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.title
@@ -375,7 +375,7 @@ Item {
                         text: indexEntry.modelData.title
                         elide: Text.ElideRight
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Theme.textScale)
                         font.weight: indexEntry.current ? Font.DemiBold : Font.Normal
                         color: indexEntry.current ? Theme.brightForeground : Theme.foreground
                     }
@@ -518,7 +518,7 @@ Item {
                                       + (folderRow.available ? "" : "  ·  Unavailable")
                                 elide: Text.ElideMiddle
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Math.round(12 * Theme.textScale)
                                 color: folderRow.available ? Theme.mutedText : Theme.red
                             }
                             PillButton {
@@ -875,7 +875,7 @@ Item {
                     text: Settings.organizationError
                     wrapMode: Text.WordWrap
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.red
                 }
 
@@ -931,7 +931,7 @@ Item {
                     text: root.backupRestoreMessage
                     wrapMode: Text.WordWrap
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: root.backupRestoreOk ? Theme.mutedText : Theme.red
                 }
 
@@ -973,7 +973,7 @@ Item {
                                       + Settings.albumItemCount(albumSettingsRow.modelData) + " available"
                                 elide: Text.ElideRight
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Math.round(12 * Theme.textScale)
                                 color: Theme.mutedText
                             }
                             PillButton {
@@ -1110,7 +1110,7 @@ Item {
                         objectName: "aboutVersion"
                         text: "Omaroll " + Settings.appVersion + " · Qt " + Settings.qtVersion
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Theme.textScale)
                         color: Theme.foreground
                     }
                     Flow {
@@ -1155,7 +1155,7 @@ Item {
                         topPadding: 6
                         text: "Not installed"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Theme.textScale)
                         color: Theme.foreground
                     }
                     Repeater {
@@ -1170,7 +1170,7 @@ Item {
                                 elide: Text.ElideRight
                                 text: modelData.feature
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Math.round(12 * Theme.textScale)
                                 color: Theme.mutedText
                             }
                             TextEdit {
@@ -1180,7 +1180,7 @@ Item {
                                 wrapMode: TextEdit.Wrap
                                 text: modelData.install
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: Math.round(12 * Theme.textScale)
                                 color: Theme.foreground
                                 selectionColor: Theme.accent
                             }

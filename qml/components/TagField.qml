@@ -115,8 +115,8 @@ FocusScope {
         return true
     }
 
-    implicitWidth: 200
-    implicitHeight: 30
+    implicitWidth: Math.round(200 * Theme.controlScale)
+    implicitHeight: Math.round(30 * Theme.controlScale)
 
     // What was typed belongs to the files it was typed for.
     onPathsChanged: {
@@ -159,7 +159,7 @@ FocusScope {
         // Tag names keep 80 characters (TagNames::normalized).
         maximumLength: 80
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: Math.round(13 * Theme.textScale)
         color: root.textColour
         selectionColor: root.shade(root.accentColour, 0.5)
         selectedTextColor: root.osd ? Osd.brightForeground : Theme.brightForeground
@@ -212,7 +212,7 @@ FocusScope {
         text: "Add tag"
         elide: Text.ElideRight
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: Math.round(13 * Theme.textScale)
         color: root.mutedColour
     }
 
@@ -299,7 +299,7 @@ FocusScope {
                                                : row.modelData.name
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: row.modelData.create ? root.accentColour : root.textColour
                 }
                 MouseArea {

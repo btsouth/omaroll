@@ -28,7 +28,7 @@ Menu {
     function shade(base, alpha) { return Qt.rgba(base.r, base.g, base.b, alpha) }
 
     background: Rectangle {
-        implicitWidth: 232
+        implicitWidth: Math.round(232 * Theme.controlScale)
         color: Theme.background
         border.width: 1
         border.color: root.shade(Theme.foreground, 0.16)
@@ -46,7 +46,8 @@ Menu {
                                   : root.entryPrefix + modelData.id
             visible: !modelData.conditional || root.conditionalEntriesVisible
             enabled: visible && !separator && modelData.available !== false
-            height: !visible ? 0 : separator ? 9 : modelData.available === false && modelData.hint ? 46 : 30
+            height: !visible ? 0 : separator ? 9
+                    : Math.round((modelData.available === false && modelData.hint ? 46 : 30) * Theme.controlScale)
             text: separator ? "" : modelData.label
             Accessible.name: text
             Accessible.ignored: separator
@@ -66,11 +67,12 @@ Menu {
                     anchors.right: shortcutText.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: entry.modelData.available === false && entry.modelData.hint ? -7 : 0
+                    anchors.verticalCenterOffset: entry.modelData.available === false && entry.modelData.hint
+                                                  ? -Math.round(7 * Theme.controlScale) : 0
                     text: entry.separator ? "" : entry.modelData.label
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: entry.modelData.id === "trash" ? Theme.red
                            : entry.highlighted ? Theme.brightForeground : Theme.foreground
                 }
@@ -85,7 +87,7 @@ Menu {
                     text: "Needs " + (entry.modelData.hint || "")
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                 }
                 Text {
@@ -97,7 +99,7 @@ Menu {
                     text: entry.separator ? ""
                           : (entry.modelData.shortcut || "")
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                 }
             }

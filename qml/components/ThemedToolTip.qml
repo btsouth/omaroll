@@ -28,7 +28,7 @@ ToolTip {
     delay: 600
     timeout: 5000
     font.family: Theme.fontFamily
-    font.pixelSize: 12
+    font.pixelSize: Math.round(12 * Theme.textScale)
     padding: 8
     background: Rectangle {
         color: Theme.surfaceBackground
@@ -96,7 +96,7 @@ ToolTip {
                 text: tip.shortcut
                 color: Theme.brightForeground
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
             }
         }
     }
