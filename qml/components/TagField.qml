@@ -230,7 +230,7 @@ FocusScope {
         property bool upward: false
         // The space the list may take on its side of the field.
         property real room: 0
-        readonly property int rowHeight: 28
+        readonly property int rowHeight: Math.round(28 * Theme.controlScale)
         visible: root.rows.length > 0 && input.activeFocus
         // The field keeps the keyboard; the list only shows and takes clicks.
         focus: false

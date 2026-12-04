@@ -74,7 +74,7 @@ Rectangle {
         root.rateRequested(1)
     }
 
-    implicitHeight: 46 + (stacked ? 38 : 0)
+    implicitHeight: Math.round(46 * Theme.controlScale) + (stacked ? 38 : 0)
     radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, height / 2) : 4
     // Dark over the video in every theme, with only the accent from it.
     color: Osd.panel

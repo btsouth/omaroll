@@ -8,6 +8,8 @@ FocusScope {
     property real paneWidth: Settings.folderSidebarWidth
     // A folder row; taller for larger text.
     readonly property int rowHeight: Math.round(34 * Theme.controlScale)
+    // TableView keeps the row heights it measured until told to lay out again.
+    onRowHeightChanged: tree.forceLayout()
     readonly property bool menuOpen: folderMenu.visible || collections.menuOpen
     readonly property bool foldersOpen: Settings.sidebarSections.indexOf("folders") >= 0
     property var expandedPathsBeforeReset: []

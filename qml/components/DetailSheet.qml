@@ -971,7 +971,7 @@ Item {
             readonly property int rowChrome: 16 + 12 + 10 + 16
             readonly property real videoFooterHeight: transport.height + 16
                 + (root.slideshowRunning ? 0 : (resumePrompt.visible ? resumePrompt.height + 10 : 0)
-                   + (topControlsPanel.stacked ? topControlsPanel.height + 4 : 0))
+                   + (topControlsPanel.stacked ? topControlsPanel.height + 8 : 0))
 
             // Nothing here reads compactControls, which keeps it loop-free.
             Row {
@@ -1559,6 +1559,9 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
+                // Centred on the picture, above a stacked video footer, so
+                // the panel beside the transport never covers them.
+                anchors.verticalCenterOffset: topControlsPanel.stacked ? -stage.videoFooterHeight / 2 : 0
                 visible: root.canNavigate
                 implicitWidth: 40
                 implicitHeight: 40
@@ -1576,6 +1579,9 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
+                // Centred on the picture, above a stacked video footer, so
+                // the panel beside the transport never covers them.
+                anchors.verticalCenterOffset: topControlsPanel.stacked ? -stage.videoFooterHeight / 2 : 0
                 visible: root.canNavigate
                 implicitWidth: 40
                 implicitHeight: 40
