@@ -97,6 +97,9 @@ done
 for view in grid detail selection-menu viewer-video; do
   renders+=("light $view 560x420 20")
 done
+for view in editors export rename settings; do
+  renders+=("dark $view 560x420 20")
+done
 renders+=("dark viewer-help 320x240 20" "dark grid 1280x820 9")
 
 jobs="${OMAROLL_RENDER_JOBS:-$(( $(nproc) * 3 ))}"
