@@ -123,6 +123,7 @@ Flow {
                 spacing: 6
 
                 Text {
+                    id: kindText
                     anchors.verticalCenter: parent.verticalCenter
                     text: chip.modelData.kind
                     font.family: Theme.fontFamily
@@ -131,7 +132,10 @@ Flow {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, Math.max(40, root.width - 120))
+                    // What the row leaves: the kind, the clear control, the
+                    // gaps and 8 px each side.
+                    width: Math.min(implicitWidth, Math.max(40, root.width - kindText.implicitWidth
+                                                                - clearButton.width - 2 * chipRow.spacing - 16))
                     text: chip.modelData.label
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily

@@ -135,6 +135,9 @@ Popup {
         }
         Text {
             id: heading
+            // Clear of Close, eliding where large text meets a narrow window.
+            width: Math.min(implicitWidth, parent.width - helpClose.width - 12)
+            elide: Text.ElideRight
             text: root.context === "quick" ? "Viewer shortcuts" : root.context === "preview" ? "Preview shortcuts" : "Library shortcuts"
             color: Theme.brightForeground
             font.family: Theme.fontFamily
@@ -142,6 +145,7 @@ Popup {
             font.weight: Font.DemiBold
         }
         PillButton {
+            id: helpClose
             anchors.right: parent.right
             anchors.verticalCenter: heading.verticalCenter
             label: "Close"

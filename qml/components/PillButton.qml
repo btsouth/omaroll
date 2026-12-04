@@ -55,10 +55,13 @@ Item {
         font.weight: root.active || root.floating ? Font.DemiBold : Font.Normal
     }
 
-    implicitWidth: root.icon !== "" ? implicitHeight + (root.floating ? 0 : 4)
-                   : Math.min(root.maximumWidth, labelMetrics.advanceWidth
-                           + (root.badge >= 0 ? badgeText.implicitWidth + 6 : 0)
-                           + (floating ? 26 : 22))
+    // The width the whole label wants, whatever maximumWidth allows, so a
+    // row can decide to share its room without measuring itself.
+    readonly property real naturalWidth: root.icon !== "" ? implicitHeight + (root.floating ? 0 : 4)
+                   : labelMetrics.advanceWidth
+                     + (root.badge >= 0 ? badgeText.implicitWidth + 6 : 0)
+                     + (floating ? 26 : 22)
+    implicitWidth: root.icon !== "" ? root.naturalWidth : Math.min(root.maximumWidth, root.naturalWidth)
     implicitHeight: Math.round((floating ? 34 : 26) * Theme.controlScale)
 
     Behavior on opacity { NumberAnimation { duration: 120 } }

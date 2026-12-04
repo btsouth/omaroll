@@ -202,7 +202,9 @@ Item {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             anchors.bottomMargin: 12
-            height: 96
+            // Room for the preview and, under it, a label that grows with text.
+            readonly property int labelRoom: Math.round(18 * Theme.controlScale)
+            height: 78 + labelRoom
             orientation: ListView.Horizontal
             spacing: 8
             clip: true
@@ -231,7 +233,7 @@ Item {
                     Image {
                         anchors.fill: parent
                         anchors.margins: 2
-                        anchors.bottomMargin: 18
+                        anchors.bottomMargin: strip.labelRoom
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         smooth: true
@@ -245,6 +247,8 @@ Item {
                         anchors.bottom: parent.bottom
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottomMargin: 4
+                        width: Math.min(implicitWidth, parent.width - 8)
+                        elide: Text.ElideRight
                         text: chip.modelData
                         font.family: Theme.fontFamily
                         font.pixelSize: Math.round(11 * Theme.textScale)
@@ -265,15 +269,31 @@ Item {
             anchors.right: parent.right
             // On a narrow window the aspect and padding pills would run into
             // Cancel and Copy and save; drop them onto their own line instead.
-            readonly property bool stacked: width < shapeControls.implicitWidth
-                                                    + saveControls.implicitWidth + 64
-            height: Math.round((stacked ? 92 : 56) * Theme.controlScale)
+            // Measured from the pills' own widths, so the wrapping below
+            // cannot feed back into it.
+            readonly property real shapeWidth: {
+                let total = 0
+                let shown = 0
+                for (const child of shapeControls.children) {
+                    const width = child.naturalWidth !== undefined ? child.naturalWidth : child.width
+                    if (!child.visible || width <= 0) continue
+                    total += width
+                    ++shown
+                }
+                return total + shapeControls.spacing * Math.max(0, shown - 1)
+            }
+            readonly property bool stacked: width < shapeWidth + saveControls.implicitWidth + 64
+            // Stacked, the pills can take more than a line with large text.
+            height: stacked ? Math.max(Math.round(92 * Theme.controlScale),
+                                       8 + shapeControls.height + 17 + saveControls.height + 15)
+                            : Math.round(56 * Theme.controlScale)
 
-            Row {
+            Flow {
                 id: shapeControls
                 enabled: !Matte.busy
                 anchors.left: parent.left
                 anchors.leftMargin: 20
+                width: parent.width - 40
                 anchors.top: parent.top
                 anchors.topMargin: controls.stacked ? 8 : 15
                 spacing: 6

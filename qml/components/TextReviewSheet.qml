@@ -224,22 +224,43 @@ Item {
         Row {
             id: controls
             anchors.right: title.right
+            // Where the buttons' words do not fit across the sheet, as with
+            // large text in a narrow window, they share it and elide.
+            readonly property var pills: [retryButton, copySelectionButton, copyAllButton, closeButton]
+            readonly property real limit: {
+                let natural = 0
+                let shown = 0
+                for (const pill of pills) {
+                    if (!pill.visible) continue
+                    natural += pill.naturalWidth
+                    ++shown
+                }
+                natural += spacing * Math.max(0, shown - 1)
+                return natural <= title.width ? Infinity
+                       : Math.floor((title.width - spacing * Math.max(0, shown - 1)) / Math.max(1, shown))
+            }
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 18
             spacing: 8
 
             PillButton {
+                id: retryButton
+                maximumWidth: controls.limit
                 label: "Retry"
                 visible: !root.loading
                 onClicked: root.retry()
             }
             PillButton {
+                id: copySelectionButton
+                maximumWidth: controls.limit
                 objectName: "copyOcrSelection"
                 label: "Copy selection"
                 enabled: textArea.selectedText !== ""
                 onClicked: root.copySelection()
             }
             PillButton {
+                id: copyAllButton
+                maximumWidth: controls.limit
                 objectName: "copyAllOcrText"
                 label: "Copy all"
                 active: enabled
@@ -247,6 +268,8 @@ Item {
                 onClicked: root.copyAll()
             }
             PillButton {
+                id: closeButton
+                maximumWidth: controls.limit
                 label: "Close"
                 onClicked: root.close()
             }

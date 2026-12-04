@@ -261,6 +261,8 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, parent.width - 40)
+                elide: Text.ElideRight
                 text: "Crop, rotate, resize"
                 font.family: Theme.fontFamily
                 font.pixelSize: Math.round(15 * Theme.textScale)
@@ -895,8 +897,19 @@ Item {
                 x: controls.width - width
                 y: controls.wide ? resizeLabel.y : flow.height + controls.footerGap
                 spacing: 8
+                // Where the words do not fit across the sheet, as with large
+                // text in a narrow window, the buttons share it and elide.
+                readonly property var pills: [resetButton, cancelButton, copyRegionButton, saveButton]
+                readonly property real limit: {
+                    let natural = 4 + spacing * 4
+                    for (const pill of pills) natural += pill.naturalWidth
+                    return natural <= controls.width ? Infinity
+                           : Math.floor((controls.width - 4 - spacing * 4) / pills.length)
+                }
 
                 PillButton {
+                    id: resetButton
+                    maximumWidth: actions.limit
                     label: "Reset"
                     onClicked: root.reset()
                 }
@@ -904,11 +917,15 @@ Item {
                 Item { width: 4; height: 1 }
 
                 PillButton {
+                    id: cancelButton
+                    maximumWidth: actions.limit
                     label: root.saving ? "Close" : "Cancel"
                     toolTip: root.saving ? "Saving continues after closing" : ""
                     onClicked: root.close()
                 }
                 PillButton {
+                    id: copyRegionButton
+                    maximumWidth: actions.limit
                     objectName: "correctionCopyRegion"
                     label: controls.compact ? "Copy" : "Copy region"
                     toolTip: "Copy the cropped region to the clipboard"
@@ -916,6 +933,8 @@ Item {
                     onClicked: root.copyRegion()
                 }
                 PillButton {
+                    id: saveButton
+                    maximumWidth: actions.limit
                     objectName: "correctionSave"
                     label: root.saving ? "Saving…" : root.animated ? "Save first frame" : controls.compact ? "Save" : "Save a copy"
                     toolTip: root.animated ? "Animation is saved as a still first frame" : "Save a corrected copy beside the original"

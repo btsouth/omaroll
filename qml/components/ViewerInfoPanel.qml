@@ -92,7 +92,9 @@ Rectangle {
         onActivated: chips.focusTagField()
     }
 
-    implicitWidth: 300
+    // Wider for larger text, short of half a wide window.
+    implicitWidth: Math.round(Math.max(300, Math.min(300 * Theme.controlScale,
+                                                     parent ? parent.width * 0.45 : 300)))
     implicitHeight: Math.min(content.implicitHeight + copyActions.implicitHeight + 40,
                              parent ? parent.height - 32 : 600)
     radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
@@ -230,9 +232,11 @@ Rectangle {
 
             // Rating and favourite. Clicking the lit star clears the rating.
             Row {
+                id: ratingRow
                 spacing: 10
 
                 Row {
+                    id: stars
                     objectName: "viewerInfoRating"
                     spacing: 1
                     anchors.verticalCenter: parent.verticalCenter
@@ -260,6 +264,7 @@ Rectangle {
 
                 PillButton {
                     objectName: "viewerInfoFavourite"
+                    maximumWidth: content.width - stars.width - ratingRow.spacing
                     anchors.verticalCenter: parent.verticalCenter
                     osd: true
                     label: root.favorite ? "Favourite" : "Add to favourites"
@@ -413,18 +418,21 @@ Rectangle {
 
         PillButton {
             objectName: "viewerInfoCopyPath"
+            maximumWidth: copyActions.width
             osd: true
             label: "Copy path"
             onClicked: root.copyPathRequested()
         }
         PillButton {
             objectName: "viewerInfoCopyName"
+            maximumWidth: copyActions.width
             osd: true
             label: "Copy file name"
             onClicked: root.copyNameRequested()
         }
         PillButton {
             objectName: "viewerInfoCopyLocation"
+            maximumWidth: copyActions.width
             visible: root.coordinates !== ""
             osd: true
             label: "Copy location"

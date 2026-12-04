@@ -991,13 +991,14 @@ ApplicationWindow {
         readonly property real statusNeed: Math.min(statusText.implicitWidth, 280 * Theme.controlScale)
         readonly property real requiredWidth: {
             let width = settingsButton.implicitWidth + headerActions.spacing
+            if (keepSelected.visible) width += keepSelected.implicitWidth + headerActions.spacing
             if (library.checkedCount > 0) {
                 for (const button of [selectionActions, bulkTrash, bulkClear])
                     width += button.implicitWidth + headerActions.spacing
             }
             return width
         }
-        readonly property bool appTitleShown: library.checkedCount === 0
+        readonly property bool appTitleShown: (library.checkedCount === 0 && !keepSelected.visible)
             || header.width - 20 - (appTitle.implicitWidth + 25 + statusNeed) - 16 - 20
                - requiredWidth >= 0
         readonly property real titleNeed: (appTitleShown ? appTitle.implicitWidth + 25 : 0) + statusNeed
@@ -1256,6 +1257,7 @@ ApplicationWindow {
             }
 
             PillButton {
+                id: keepSelected
                 anchors.verticalCenter: parent.verticalCenter
                 visible: library.checkedCount === 0 && Captures.duplicatesOnly
                          && Duplicates.ready
