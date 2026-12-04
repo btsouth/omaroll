@@ -69,7 +69,7 @@ FocusScope {
     component GroupTitle: Text {
         width: parent ? parent.width : 0
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Math.round(12 * Theme.textScale)
         font.weight: Font.DemiBold
         color: Theme.foreground
         Accessible.role: Accessible.Heading
@@ -346,7 +346,7 @@ FocusScope {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(640, root.width - (root.compact ? 28 : 50))
+        width: Math.min(640 * Theme.controlScale, root.width - (root.compact ? 28 : 50))
         height: Math.min(680, root.height - (root.compact ? 28 : 50))
         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
         color: root.shade(Theme.background, 0.98)
@@ -415,7 +415,7 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "Browse library"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 15
+                            font.pixelSize: Math.round(15 * Theme.textScale)
                             font.weight: Font.DemiBold
                             color: Theme.brightForeground
                         }
@@ -435,7 +435,7 @@ FocusScope {
                               + " Choices combine, so a folder and a date narrow together."
                         wrapMode: Text.WordWrap
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
 
@@ -579,7 +579,7 @@ FocusScope {
                             text: root.folderMessage
                             wrapMode: Text.WordWrap
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.mutedText
                         }
                     }
@@ -627,6 +627,28 @@ FocusScope {
                     // Measured with the counts, off screen, so the choice
                     // cannot feed back on itself.
                     readonly property bool countsShown: countedFacets.implicitWidth <= width
+                    // Where even the names do not fit, as with large text in
+                    // a narrow window, the segments share the row and elide.
+                    readonly property bool namesFit: namedFacets.implicitWidth <= width
+                    readonly property real segmentLimit: {
+                        let shownCount = 0
+                        for (let i = 0; i < 6; ++i) if (shown(i)) ++shownCount
+                        return namesFit ? Infinity : Math.floor(width / Math.max(1, shownCount))
+                    }
+
+                    Row {
+                        id: namedFacets
+                        visible: false
+                        Repeater {
+                            model: 6
+                            PillButton {
+                                required property int index
+                                visible: facetHolder.shown(index)
+                                segment: true
+                                label: facetHolder.labels[index]
+                            }
+                        }
+                    }
 
                     Row {
                         id: countedFacets
@@ -647,7 +669,7 @@ FocusScope {
                         id: facetFrame
                         objectName: "browseFacetSegments"
                         width: Math.min(parent.width, facetSegments.implicitWidth)
-                        height: 26
+                        height: Math.round(26 * Theme.controlScale)
                         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                         color: root.shade(Theme.foreground, 0.04)
                         border.width: 1
@@ -668,6 +690,7 @@ FocusScope {
                                     visible: facetHolder.shown(index)
                                     segment: true
                                     checkable: true
+                                    maximumWidth: facetHolder.segmentLimit
                                     label: facetHolder.labels[index]
                                     badge: facetHolder.countsShown ? count : -1
                                     accessibleName: label + ", " + root.formatCount(count)
@@ -744,7 +767,7 @@ FocusScope {
                 id: searchBox
                 y: facetGroup.y + facetGroup.height + contentArea.spacing
                 width: parent.width
-                height: 34
+                height: Math.round(34 * Theme.controlScale)
                 radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                 color: root.shade(Theme.foreground, 0.06)
                 border.width: 1
@@ -761,7 +784,7 @@ FocusScope {
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.foreground
                     selectionColor: root.shade(Theme.accent, 0.5)
                     selectedTextColor: Theme.brightForeground
@@ -779,6 +802,9 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    elide: Text.ElideRight
                     visible: folderSearch.text === ""
                     text: root.section === 0 ? "Find a folder"
                           : root.section === 1 ? "Find an album"
@@ -787,7 +813,7 @@ FocusScope {
                           : root.section === 5 ? "Find a camera or lens"
                                                : "Find a smart collection"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.mutedText
                 }
             }
@@ -811,7 +837,7 @@ FocusScope {
                 header: Text {
                     objectName: "libraryChoicesEmpty"
                     width: choices.width
-                    height: visible ? 48 : 0
+                    height: visible ? Math.round(48 * Theme.controlScale) : 0
                     visible: choices.count === 0
                     text: root.query !== ""
                           ? (root.section === 0 ? "No matching folders"
@@ -830,7 +856,7 @@ FocusScope {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                 }
 
@@ -882,7 +908,7 @@ FocusScope {
                     readonly property real indent: dateChoice && modelData.type === "day"
                                                    ? 18 : 18 * tagDepth
                     width: choices.width - 10
-                    height: 48
+                    height: Math.round(48 * Theme.controlScale)
                     radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                     color: rowHover.hovered || ListView.isCurrentItem
                            ? root.shade(Theme.foreground, 0.08) : "transparent"
@@ -913,7 +939,7 @@ FocusScope {
                             }
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             font.weight: choiceRow.selectedChoice ? Font.DemiBold : Font.Normal
                             color: choiceRow.selectedChoice ? Theme.accent : Theme.foreground
                         }
@@ -935,7 +961,7 @@ FocusScope {
                                     + (choiceRow.itemCount === 1 ? " item" : " items")
                             elide: Text.ElideMiddle
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.mutedText
                         }
                     }

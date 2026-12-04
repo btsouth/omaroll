@@ -53,7 +53,7 @@ Item {
         id: labelMetrics
         text: root.label
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Math.round(12 * Theme.textScale)
         font.weight: Font.DemiBold
     }
 
@@ -75,7 +75,7 @@ Item {
         visible: root.label !== ""
         text: root.label
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: Math.round(12 * Theme.textScale)
         font.weight: Font.DemiBold
         color: root.active || root.hovered ? root.brightColour : root.textColour
     }

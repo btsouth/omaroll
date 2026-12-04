@@ -77,6 +77,13 @@ QString OmarchyTheme::fontFamily() const { return m_fontFamily; }
 int OmarchyTheme::cornerRadius() const { return m_cornerRadius; }
 int OmarchyTheme::gapsOut() const { return m_gapsOut; }
 qreal OmarchyTheme::surfaceAlpha() const { return m_surfaceAlpha; }
+int OmarchyTheme::textSize() const { return m_textSize; }
+qreal OmarchyTheme::textScale() const {
+  return static_cast<qreal>(m_textSize) / DefaultTextSize;
+}
+qreal OmarchyTheme::controlScale() const {
+  return std::max<qreal>(1.0, textScale());
+}
 QColor OmarchyTheme::surfaceBackground() const { return m_surfaceBackground; }
 QColor OmarchyTheme::accent() const { return m_accent; }
 QColor OmarchyTheme::selection() const { return m_selection; }
@@ -158,6 +165,8 @@ void OmarchyTheme::reload() {
     m_surfaceAlpha =
         readSectionAlpha(shellPath, QStringLiteral("launcher"),
                          QStringLiteral("background-alpha"), m_surfaceAlpha);
+    m_textSize = readSectionInt(shellPath, QStringLiteral("font"),
+                                QStringLiteral("base-size"), m_textSize);
 
     QFile nameFile(currentRoot() + QStringLiteral("/theme.name"));
     if (nameFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -187,6 +196,12 @@ void OmarchyTheme::reload() {
   m_surfaceAlpha =
       readSectionAlpha(userShellPath, QStringLiteral("launcher"),
                        QStringLiteral("background-alpha"), m_surfaceAlpha);
+  // `omarchy display text size` writes the user's size here, over the
+  // theme's own. The shell clamps its knob to the same range.
+  m_textSize = std::clamp(readSectionInt(userShellPath, QStringLiteral("font"),
+                                         QStringLiteral("base-size"),
+                                         m_textSize),
+                          MinimumTextSize, MaximumTextSize);
 
   m_fontFamily = resolvedMonospaceFamily();
   // Resolving the family loads the font database. With a cold fontconfig
@@ -365,6 +380,40 @@ qreal OmarchyTheme::readSectionAlpha(const QString &path,
   return fallback;
 }
 
+int OmarchyTheme::readSectionInt(const QString &path, const QString &section,
+                                 const QString &key, int fallback) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    return fallback;
+  }
+  const QRegularExpression sectionPattern(
+      QStringLiteral(R"(^\s*\[([^]]+)\]\s*(?:#.*)?$)"));
+  // Omarchy writes a bare integer; a quoted one is accepted too. Anything
+  // else, a fraction or a word, leaves the fallback in place.
+  const QRegularExpression assignment(QStringLiteral(
+      R"(^\s*([A-Za-z0-9_-]+)\s*=\s*(["']?)([0-9]+)\2\s*(?:#.*)?$)"));
+  QString currentSection;
+  QTextStream stream(&file);
+  while (!stream.atEnd()) {
+    const QString line = stream.readLine();
+    const QRegularExpressionMatch sectionMatch = sectionPattern.match(line);
+    if (sectionMatch.hasMatch()) {
+      currentSection = sectionMatch.captured(1).trimmed();
+      continue;
+    }
+    if (currentSection != section) {
+      continue;
+    }
+    const QRegularExpressionMatch valueMatch = assignment.match(line);
+    if (valueMatch.hasMatch() && valueMatch.captured(1) == key) {
+      bool okay = false;
+      const int value = valueMatch.captured(3).toInt(&okay);
+      return okay ? value : fallback;
+    }
+  }
+  return fallback;
+}
+
 QColor OmarchyTheme::readSectionColor(const QString &path,
                                       const QString &section,
                                       const QString &key,
@@ -428,6 +477,7 @@ void OmarchyTheme::applyFallback() {
   m_themeName = QStringLiteral("Omaroll Dark");
   m_mode = QStringLiteral("dark");
   m_surfaceAlpha = 0.82;
+  m_textSize = DefaultTextSize;
   m_surfaceBackground = QColor(QStringLiteral("#090f0d"));
   m_accent = QColor(QStringLiteral("#78a98f"));
   m_selection = QColor(QStringLiteral("#31453b"));

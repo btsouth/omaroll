@@ -113,7 +113,7 @@ Item {
     Rectangle {
         id: panel
         anchors.centerIn: parent
-        width: Math.min(700, root.width - 60)
+        width: Math.min(700 * Theme.controlScale, root.width - 60)
         height: Math.min(540, root.height - 60)
         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
         color: root.shade(Theme.background, 0.98)
@@ -134,7 +134,7 @@ Item {
             anchors.margins: 22
             text: "Extract text"
             font.family: Theme.fontFamily
-            font.pixelSize: 15
+            font.pixelSize: Math.round(15 * Theme.textScale)
             font.weight: Font.DemiBold
             color: Theme.brightForeground
         }
@@ -148,7 +148,7 @@ Item {
             text: root.fileName + "  ·  edits here do not change the image"
             elide: Text.ElideMiddle
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Theme.mutedText
         }
 
@@ -182,7 +182,7 @@ Item {
                     persistentSelection: true
                     padding: 6
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * Theme.textScale)
                     color: Theme.foreground
                     selectionColor: root.shade(Theme.accent, 0.52)
                     selectedTextColor: Theme.brightForeground
@@ -200,7 +200,7 @@ Item {
                       : root.errorMessage !== "" ? root.errorMessage
                       : "No text found"
                 font.family: Theme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Theme.textScale)
                 color: root.errorMessage !== "" ? Theme.red : Theme.mutedText
             }
         }
@@ -212,10 +212,10 @@ Item {
             anchors.right: title.right
             anchors.bottom: controls.top
             anchors.bottomMargin: 10
-            height: 16
+            height: Math.round(16 * Theme.controlScale)
             text: root.copyMessage
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Theme.accent
             Accessible.role: Accessible.StaticText
             Accessible.name: text
@@ -224,22 +224,43 @@ Item {
         Row {
             id: controls
             anchors.right: title.right
+            // Where the buttons' words do not fit across the sheet, as with
+            // large text in a narrow window, they share it and elide.
+            readonly property var pills: [retryButton, copySelectionButton, copyAllButton, closeButton]
+            readonly property real limit: {
+                let natural = 0
+                let shown = 0
+                for (const pill of pills) {
+                    if (!pill.visible) continue
+                    natural += pill.naturalWidth
+                    ++shown
+                }
+                natural += spacing * Math.max(0, shown - 1)
+                return natural <= title.width ? Infinity
+                       : Math.floor((title.width - spacing * Math.max(0, shown - 1)) / Math.max(1, shown))
+            }
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 18
             spacing: 8
 
             PillButton {
+                id: retryButton
+                maximumWidth: controls.limit
                 label: "Retry"
                 visible: !root.loading
                 onClicked: root.retry()
             }
             PillButton {
+                id: copySelectionButton
+                maximumWidth: controls.limit
                 objectName: "copyOcrSelection"
                 label: "Copy selection"
                 enabled: textArea.selectedText !== ""
                 onClicked: root.copySelection()
             }
             PillButton {
+                id: copyAllButton
+                maximumWidth: controls.limit
                 objectName: "copyAllOcrText"
                 label: "Copy all"
                 active: enabled
@@ -247,6 +268,8 @@ Item {
                 onClicked: root.copyAll()
             }
             PillButton {
+                id: closeButton
+                maximumWidth: controls.limit
                 label: "Close"
                 onClicked: root.close()
             }

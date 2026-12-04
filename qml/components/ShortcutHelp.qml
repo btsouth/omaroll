@@ -135,13 +135,17 @@ Popup {
         }
         Text {
             id: heading
+            // Clear of Close, eliding where large text meets a narrow window.
+            width: Math.min(implicitWidth, parent.width - helpClose.width - 12)
+            elide: Text.ElideRight
             text: root.context === "quick" ? "Viewer shortcuts" : root.context === "preview" ? "Preview shortcuts" : "Library shortcuts"
             color: Theme.brightForeground
             font.family: Theme.fontFamily
-            font.pixelSize: 16
+            font.pixelSize: Math.round(16 * Theme.textScale)
             font.weight: Font.DemiBold
         }
         PillButton {
+            id: helpClose
             anchors.right: parent.right
             anchors.verticalCenter: heading.verticalCenter
             label: "Close"
@@ -158,6 +162,7 @@ Popup {
             Accessible.name: "Filter shortcuts"
             color: Theme.foreground
             font.family: Theme.fontFamily
+            font.pixelSize: Math.round(13 * Theme.textScale)
             onTextChanged: root.filter = text
             background: Rectangle {
                 color: Theme.surfaceBackground
@@ -174,7 +179,7 @@ Popup {
             text: "No shortcut matches “" + root.filter + "”"
             color: Theme.mutedText
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
         }
         ScrollView {
             id: scroll
@@ -210,7 +215,7 @@ Popup {
                                     Accessible.name: text
                                     color: Theme.accent
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 13
+                                    font.pixelSize: Math.round(13 * Theme.textScale)
                                     font.weight: Font.DemiBold
                                     bottomPadding: 4
                                 }
@@ -240,7 +245,7 @@ Popup {
                                             wrapMode: Text.WordWrap
                                             color: Theme.foreground
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: 12
+                                            font.pixelSize: Math.round(12 * Theme.textScale)
                                         }
                                         // Under the label, many alternatives wrap
                                         // within the column rather than run past it.
@@ -276,7 +281,7 @@ Popup {
                                                         text: "/"
                                                         color: Theme.mutedText
                                                         font.family: Theme.fontFamily
-                                                        font.pixelSize: 11
+                                                        font.pixelSize: Math.round(11 * Theme.textScale)
                                                         rightPadding: 3
                                                     }
                                                     Repeater {
@@ -296,7 +301,7 @@ Popup {
                                                                 text: parent.modelData
                                                                 color: Theme.brightForeground
                                                                 font.family: Theme.fontFamily
-                                                                font.pixelSize: 11
+                                                                font.pixelSize: Math.round(11 * Theme.textScale)
                                                             }
                                                         }
                                                     }

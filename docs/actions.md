@@ -18,6 +18,7 @@ and **About** in Settings lists every missing tool with its `pacman` command.
 | Image | Convert · resize | `omarchy-transcode` |
 | Image | Edit · Open in Media Viewer | `pinta` · `omaview` (`imv` where Omaview is not installed) |
 | Image | Set as background | `omarchy-theme-bg-set` |
+| Recording | Set as background (MP4, M4V, MOV, WebM, MKV, AVI) | `omarchy-theme-bg-set`, which plays it as a live background |
 | Image | Copy QR content (only after detection) | `zbarimg` |
 | Image | Crop, rotate, resize · Copy region | native |
 | Image | Correct a selection | native |

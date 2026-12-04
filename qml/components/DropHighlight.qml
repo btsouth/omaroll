@@ -44,7 +44,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             font.family: Theme.fontFamily
-            font.pixelSize: 14
+            font.pixelSize: Math.round(14 * Theme.textScale)
             font.weight: Font.DemiBold
             color: Theme.brightForeground
         }

@@ -92,7 +92,9 @@ Rectangle {
         onActivated: chips.focusTagField()
     }
 
-    implicitWidth: 300
+    // Wider for larger text, short of half a wide window.
+    implicitWidth: Math.round(Math.max(300, Math.min(300 * Theme.controlScale,
+                                                     parent ? parent.width * 0.45 : 300)))
     implicitHeight: Math.min(content.implicitHeight + copyActions.implicitHeight + 40,
                              parent ? parent.height - 32 : 600)
     radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
@@ -170,7 +172,7 @@ Rectangle {
                 maximumLineCount: 3
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Osd.brightForeground
             }
@@ -184,7 +186,7 @@ Rectangle {
                 }).join("  ·  ")
                 wrapMode: Text.Wrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
             }
 
@@ -195,7 +197,7 @@ Rectangle {
                 text: root.headerDate
                 wrapMode: Text.Wrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
             }
 
@@ -206,7 +208,7 @@ Rectangle {
                 visible: root.loading
                 text: "Reading details…"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
             }
 
@@ -221,7 +223,7 @@ Rectangle {
                     text: modelData
                     wrapMode: Text.Wrap
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Osd.foreground
                 }
             }
@@ -230,9 +232,11 @@ Rectangle {
 
             // Rating and favourite. Clicking the lit star clears the rating.
             Row {
+                id: ratingRow
                 spacing: 10
 
                 Row {
+                    id: stars
                     objectName: "viewerInfoRating"
                     spacing: 1
                     anchors.verticalCenter: parent.verticalCenter
@@ -260,6 +264,7 @@ Rectangle {
 
                 PillButton {
                     objectName: "viewerInfoFavourite"
+                    maximumWidth: content.width - stars.width - ratingRow.spacing
                     anchors.verticalCenter: parent.verticalCenter
                     osd: true
                     label: root.favorite ? "Favourite" : "Add to favourites"
@@ -289,7 +294,7 @@ Rectangle {
                     text: root.status
                     wrapMode: Text.Wrap
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: root.status === Settings.organizationError ? Osd.error : Osd.mutedText
                     Accessible.role: Accessible.AlertMessage
                     Accessible.name: root.status
@@ -301,7 +306,7 @@ Rectangle {
                     visible: root.statusUndoId > 0 && Settings.latestUndoId === root.statusUndoId
                     text: "Undo"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     font.underline: true
                     color: Osd.accent
                     activeFocusOnTab: visible
@@ -342,7 +347,7 @@ Rectangle {
                 text: "In " + root.folder
                 elide: Text.ElideMiddle
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 font.underline: folderMouse.containsMouse || activeFocus
                 color: folderMouse.containsMouse || activeFocus ? Osd.accent : Osd.mutedText
                 activeFocusOnTab: true
@@ -387,7 +392,7 @@ Rectangle {
                 text: "Target: " + root.resolvedPath
                 elide: Text.ElideMiddle
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Osd.mutedText
                 Accessible.role: Accessible.StaticText
                 Accessible.name: "Target: " + root.resolvedPath
@@ -413,18 +418,21 @@ Rectangle {
 
         PillButton {
             objectName: "viewerInfoCopyPath"
+            maximumWidth: copyActions.width
             osd: true
             label: "Copy path"
             onClicked: root.copyPathRequested()
         }
         PillButton {
             objectName: "viewerInfoCopyName"
+            maximumWidth: copyActions.width
             osd: true
             label: "Copy file name"
             onClicked: root.copyNameRequested()
         }
         PillButton {
             objectName: "viewerInfoCopyLocation"
+            maximumWidth: copyActions.width
             visible: root.coordinates !== ""
             osd: true
             label: "Copy location"

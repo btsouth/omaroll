@@ -5291,17 +5291,29 @@ private slots:
       const QString cue = input->subtitleText();
       player->setVideoOutput(nullptr);
       const auto restoreOutput = qScopeGuard([&] { player->setVideoOutput(originalOutput); });
+      // The cleared notice fades out over the picture, so a fixed pause can
+      // catch it halfway. Give the change a moment to land, then take the
+      // capture once three in a row agree.
+      const auto settled = [&] {
+        QTest::qWait(100);
+        QImage last = capture();
+        int same = 1;
+        for (int attempt = 0; attempt < 60 && same < 3; ++attempt) {
+          QTest::qWait(50);
+          QImage next = capture();
+          same = next == last ? same + 1 : 1;
+          last = std::move(next);
+        }
+        return last;
+      };
       input->setVideoFrame(frozen);
       input->setSubtitleText(cue);
-      QTest::qWait(100);
-      const QImage themed = capture();
+      const QImage themed = settled();
       overlay->setVisible(false);
-      QTest::qWait(100);
-      const QImage embeddedOnly = capture();
+      const QImage embeddedOnly = settled();
       QVERIFY(themed != embeddedOnly); // The themed caption really drew pixels.
       input->setSubtitleText({});
-      QTest::qWait(100);
-      QCOMPARE(capture(), embeddedOnly);
+      QCOMPARE(settled(), embeddedOnly);
       overlay->setVisible(true);
     }
     QTest::keyClick(m_window, Qt::Key_C);

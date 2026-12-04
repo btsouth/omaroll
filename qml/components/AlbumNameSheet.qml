@@ -125,7 +125,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(420, root.width - 60)
+        width: Math.min(420 * Theme.controlScale, root.width - 60)
         objectName: "collectionNamePanel"
         // Sized to what it holds, so the space under the buttons matches
         // the space over the title, with or without a message.
@@ -156,14 +156,14 @@ Item {
                       : root.paths.length > 0
                       ? "Add to a new " + root.mode : "New " + root.mode
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
 
             Rectangle {
                 width: parent.width
-                height: 34
+                height: Math.round(34 * Theme.controlScale)
                 radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                 color: root.shade(Theme.foreground, 0.06)
                 border.width: 1
@@ -182,7 +182,7 @@ Item {
                     // What AppSettings keeps: 80 for a tag, 60 otherwise.
                     maximumLength: root.mode === "tag" ? 80 : 60
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.foreground
                     selectionColor: root.shade(Theme.accent, 0.5)
                     selectedTextColor: Theme.brightForeground
@@ -194,12 +194,15 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    elide: Text.ElideRight
                     visible: nameInput.text === ""
                     text: root.renaming ? "New name"
                           : root.mode === "smart" ? "Collection name"
                           : root.mode.charAt(0).toUpperCase() + root.mode.slice(1) + " name"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.mutedText
                 }
             }
@@ -211,7 +214,7 @@ Item {
                 text: root.errorMessage
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.red
             }
 

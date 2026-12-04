@@ -1241,7 +1241,7 @@ ApplicationWindow {
     // Handed-off actions the menu offers. Only what is installed and suits the
     // medium is shown.
     readonly property var stillActions: ["develop", "choose-editor", "copy", "open-with", "omaframe", "annotate", "edit", "background", "send", "print", "files"]
-    readonly property var videoActions: ["frame", "trim", "copy", "open-with", "play", "send", "files"]
+    readonly property var videoActions: ["frame", "trim", "copy", "open-with", "play", "send", "files", "background"]
     // Where each goes, in order; "|" is a separator between kinds of thing.
     readonly property var shareOrder: ["copy", "copy-path", "copy-name", "|", "open-with", "play", "files",
                                        "|", "send", "print", "background"]
@@ -2341,7 +2341,7 @@ ApplicationWindow {
 
             Column {
                 id: errorColumn
-                width: Math.min(440, stage.width - 48)
+                width: Math.min(440 * Theme.controlScale, stage.width - 48)
                 spacing: 10
 
                 Icon {
@@ -2359,7 +2359,7 @@ ApplicationWindow {
                     text: root.errorTitle
                     readonly property bool plain: Session.isVideo && !root.failureKnown
                     font.family: Theme.fontFamily
-                    font.pixelSize: plain ? 13 : 15
+                    font.pixelSize: Math.round((plain ? 13 : 15) * Theme.textScale)
                     font.weight: plain ? Font.Normal : Font.DemiBold
                     color: plain ? Theme.red : Theme.brightForeground
                     Accessible.role: Accessible.StaticText
@@ -2373,17 +2373,30 @@ ApplicationWindow {
                     wrapMode: Text.WordWrap
                     text: root.errorDetail
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: Theme.mutedText
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                 }
                 Item { width: 1; height: 2 }
-                // Side by side where they fit, stacked in a narrow window.
+                // Side by side where they fit, stacked in a narrow window or
+                // at large text.
                 Grid {
                     id: errorActions
                     anchors.horizontalCenter: parent.horizontalCenter
-                    columns: errorColumn.width >= 400 ? 4 : 1
+                    readonly property real oneRowWidth: {
+                        let width = 0
+                        let shown = 0
+                        for (let i = 0; i < children.length; ++i) {
+                            if (!children[i].visible) continue
+                            width += children[i].implicitWidth
+                            ++shown
+                        }
+                        return width + Math.max(0, shown - 1) * columnSpacing
+                    }
+                    // The row may reach past the text column, as it always
+                    // has, but not past the stage.
+                    columns: oneRowWidth <= stage.width - 48 ? 4 : 1
                     columnSpacing: 8
                     rowSpacing: 8
                     // Nothing is left to act on once the file has gone.
@@ -2583,7 +2596,7 @@ ApplicationWindow {
                     text: Session.fileName
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * Theme.textScale)
                     font.weight: Font.DemiBold
                     color: root.stageShowsMedia ? Osd.brightForeground : Theme.brightForeground
                     Accessible.role: Accessible.StaticText
@@ -2612,7 +2625,7 @@ ApplicationWindow {
                     visible: Session.count > 1
                     text: (Session.index + 1) + " / " + Session.count
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: root.stageShowsMedia ? Osd.foreground : Theme.foreground
                 }
             }
@@ -2815,7 +2828,7 @@ ApplicationWindow {
                      : root.fitMode === "shrink" ? "Fit without enlarging" : "Fit")
                     + "  ·  " + root.zoomPercent + "%"
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Osd.brightForeground
         }
         Timer {
@@ -2873,7 +2886,7 @@ ApplicationWindow {
             elide: Text.ElideRight
             text: root.status
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             color: Osd.accent
             Accessible.ignored: true
         }
@@ -2936,7 +2949,7 @@ ApplicationWindow {
                 maximumLineCount: 4
                 elide: Text.ElideRight
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Osd.foreground
             }
         }

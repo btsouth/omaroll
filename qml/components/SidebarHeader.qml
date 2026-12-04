@@ -16,7 +16,7 @@ Rectangle {
     property bool keyboardCurrent: activeFocus
     signal toggled()
 
-    implicitHeight: 28
+    implicitHeight: Math.round(28 * Theme.controlScale)
     radius: Theme.cornerRadius > 0 ? Math.min(6, Theme.cornerRadius) : 3
     readonly property bool hovered: hover.hovered && collapsible
     color: shade(Theme.foreground, hovered ? 0.09 : 0.0)
@@ -42,7 +42,7 @@ Rectangle {
         text: !root.collapsible ? "" : root.expanded ? "▾" : "▸"
         color: Theme.mutedText
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: Math.round(13 * Theme.textScale)
         Accessible.ignored: true
     }
     Text {
@@ -55,7 +55,7 @@ Rectangle {
         elide: Text.ElideRight
         color: Theme.foreground
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         font.weight: Font.DemiBold
         Accessible.ignored: true
     }
@@ -67,7 +67,7 @@ Rectangle {
         text: root.count >= 0 ? Number(root.count).toLocaleString(Qt.locale(), "f", 0) : ""
         color: Theme.mutedText
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         Accessible.ignored: true
     }
     HoverHandler { id: hover; cursorShape: root.collapsible ? Qt.PointingHandCursor : Qt.ArrowCursor }

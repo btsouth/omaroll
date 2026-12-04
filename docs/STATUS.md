@@ -2,8 +2,8 @@
 
 ## Latest release
 
-[Omaroll 1.20.1](https://github.com/btsouth/omaroll/releases/tag/v1.20.1), dated
-29 November 2026. See the [changelog](../CHANGELOG.md#1201) for what it includes.
+[Omaroll 1.21.0](https://github.com/btsouth/omaroll/releases/tag/v1.21.0), dated
+3 December 2026. See the [changelog](../CHANGELOG.md#1210) for what it includes.
 
 The release provides x86_64 and aarch64 Arch packages, a source archive and
 PKGBUILD, with checksums and signed build provenance. Installation and
@@ -111,8 +111,8 @@ fractional scaling or Wayland presentation performance. Use the
 [desktop acceptance checklist](../tests/README.md#desktop-acceptance) for that
 coverage, with disposable files for operations that change media.
 
-PDFs are read in the document viewer (Papers on Omarchy) since the next
-release; Omaroll lists, previews and searches them. From the same release
-Omaroll presents itself as the library beside Omarchy's own apps: it no longer
-offers to become the default for pictures and videos, Annotate uses Omasnap
-and the full-size view uses Omaview where it is installed.
+PDFs are read in the document viewer (Papers on Omarchy) since 1.21.0;
+Omaroll lists, previews and searches them. From the same release Omaroll
+presents itself as the library beside Omarchy's own apps: it no longer offers
+to become the default for pictures and videos, Annotate uses Omasnap and the
+full-size view uses Omaview where it is installed.

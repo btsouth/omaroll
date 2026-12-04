@@ -79,7 +79,7 @@ Menu {
         let total = 0
         for (const row of menu.rows) {
             total += row.separator === true ? 9
-                     : row.available === false && row.hint ? 46 : 30
+                     : Math.round((row.available === false && row.hint ? 46 : 30) * Theme.controlScale)
         }
         return total
     }
@@ -189,7 +189,9 @@ Menu {
     // Dark in every theme, like the rest of the viewer's chrome over the
     // picture (see Osd), so its menus match its toolbar and details.
     background: Rectangle {
-        implicitWidth: 236
+        // Wider for larger text, but never wider than the window it opens in.
+        implicitWidth: Math.min(Math.round(236 * Theme.controlScale),
+                                menu.hostWindow ? menu.hostWindow.width - 2 * 8 : Infinity)
         color: Osd.panelSolid
         border.width: 1
         border.color: Osd.border

@@ -74,7 +74,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(470, root.width - 60)
+        width: Math.min(470 * Theme.controlScale, root.width - 60)
         height: column.implicitHeight + 44
         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
         color: root.shade(Theme.background, 0.98)
@@ -99,7 +99,7 @@ Item {
                       ? (root.isVideo ? "Convert video" : "Convert picture")
                       : "Convert " + root.paths.length + (root.isVideo ? " videos" : " pictures")
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -110,18 +110,19 @@ Item {
                       + (root.hasAnimation ? " Animated pictures save only their first frame." : "")
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
             Text {
                 text: "Format"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 8
                 Repeater {
                     model: root.formatValues.length
@@ -137,11 +138,12 @@ Item {
             Text {
                 text: "Maximum size"
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 8
                 Repeater {
                     model: root.resolutionValues.length

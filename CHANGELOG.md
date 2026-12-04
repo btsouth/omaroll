@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.21.0
+
+### Added
+
+- Text follows Omarchy's text size (`omarchy display text size`), live, as
+  Omarchy's own apps do. Menus, pills, bars and rows grow with larger text. At
+  the largest size in a very small window, some sheets get crowded.
+- Set as background is offered for videos Omarchy plays as a live background
+  (MP4, M4V, MOV, WebM, MKV and AVI), not only for pictures.
 
 ### Changed
 

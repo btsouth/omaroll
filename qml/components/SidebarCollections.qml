@@ -46,8 +46,10 @@ FocusScope {
 
     // From the rows rather than the list's contentHeight, which it estimates
     // from its own height and so would loop back into this.
-    function rowHeight(kind) { return kind === "header" ? 36 : kind === "album" ? 42 : 32 }
-    readonly property int headerHeight: 36
+    function rowHeight(kind) {
+        return Math.round((kind === "header" ? 36 : kind === "album" ? 42 : 32) * Theme.controlScale)
+    }
+    readonly property int headerHeight: Math.round(36 * Theme.controlScale)
     // Where each row starts, and one more entry for the end.
     readonly property var offsets: {
         const out = [0]
@@ -615,7 +617,7 @@ FocusScope {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 2
-                    height: 28
+                    height: Math.round(28 * Theme.controlScale)
                     label: rowItem.modelData.label
                     count: rowItem.kind === "header" ? rowItem.modelData.count : -1
                     expanded: rowItem.modelData.open === true
@@ -655,7 +657,7 @@ FocusScope {
                         text: rowItem.kind === "year" ? (rowItem.modelData.open ? "▾" : "▸") : ""
                         color: Theme.mutedText
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Theme.textScale)
                     }
                     Rectangle {
                         id: coverFrame
@@ -724,7 +726,7 @@ FocusScope {
                         text: rowItem.kind === "month" ? rowItem.modelData.shortLabel : rowItem.modelData.label
                         elide: Text.ElideRight
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         color: Theme.foreground
                     }
                     Text {
@@ -734,7 +736,7 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         text: rowItem.count >= 0 ? Number(rowItem.count).toLocaleString(Qt.locale(), "f", 0) : ""
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
                     MouseArea {
@@ -783,7 +785,7 @@ FocusScope {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 2
-            height: 28
+            height: Math.round(28 * Theme.controlScale)
             label: pin.row ? pin.row.label : ""
             count: pin.row && pin.row.count !== undefined ? pin.row.count : -1
             expanded: !!pin.row && pin.row.open === true
@@ -832,7 +834,7 @@ FocusScope {
         popupType: Popup.Item
         background: Rectangle {
             objectName: "sidebarCollectionMenuBackground"
-            implicitWidth: 200
+            implicitWidth: Math.round(200 * Theme.controlScale)
             color: Qt.rgba(Theme.background.r, Theme.background.g, Theme.background.b, 1)
             border.width: 1
             border.color: root.shade(Theme.foreground, 0.16)
@@ -840,13 +842,13 @@ FocusScope {
         }
         delegate: MenuItem {
             id: menuItem
-            height: 30
+            height: Math.round(30 * Theme.controlScale)
             Accessible.name: menuItem.text
             contentItem: Text {
                 text: menuItem.text
                 color: menuItem.highlighted ? Theme.brightForeground : Theme.foreground
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 verticalAlignment: Text.AlignVCenter
                 leftPadding: 12
                 rightPadding: 12

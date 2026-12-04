@@ -42,7 +42,7 @@ Rectangle {
             text: "Omaroll closed while reading " + DecodeCrash.fileName
                   + " last time. It is skipped until the file changes."
             font.family: Theme.fontFamily
-            font.pixelSize: 11
+            font.pixelSize: Math.round(11 * Theme.textScale)
             color: Theme.foreground
         }
 

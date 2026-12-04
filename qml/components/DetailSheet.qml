@@ -880,7 +880,7 @@ Item {
             anchors.topMargin: 1
             anchors.leftMargin: 1
             anchors.rightMargin: 1
-            height: 46
+            height: Math.round(46 * Theme.controlScale)
             color: root.shade(Theme.background, 0.45)
 
             Rectangle {
@@ -904,7 +904,7 @@ Item {
                     text: root.fileName
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: Math.round(15 * Theme.textScale)
                     font.weight: Font.DemiBold
                     color: Theme.brightForeground
                 }
@@ -916,7 +916,7 @@ Item {
                     text: root.selectionLabel
                     elide: Text.ElideRight
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                 }
             }
@@ -969,9 +969,9 @@ Item {
             // Margins around the bottom row: 16 either side, 12 between the
             // groups, 10 of padding inside the slideshow group's panel.
             readonly property int rowChrome: 16 + 12 + 10 + 16
-            readonly property real videoFooterHeight: 56
+            readonly property real videoFooterHeight: transport.height + 16
                 + (root.slideshowRunning ? 0 : (resumePrompt.visible ? resumePrompt.height + 10 : 0)
-                   + (topControlsPanel.stacked ? 44 : 0))
+                   + (topControlsPanel.stacked ? topControlsPanel.height + 8 : 0))
 
             // Nothing here reads compactControls, which keeps it loop-free.
             Row {
@@ -1496,7 +1496,7 @@ Item {
                 visible: root.playbackError !== ""
                 text: root.playbackError + (root.isVideo ? "  ·  Play opens it in mpv" : "")
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: Theme.red
             }
 
@@ -1559,6 +1559,9 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
+                // Centred on the picture, above a stacked video footer, so
+                // the panel beside the transport never covers them.
+                anchors.verticalCenterOffset: topControlsPanel.stacked ? -stage.videoFooterHeight / 2 : 0
                 visible: root.canNavigate
                 implicitWidth: 40
                 implicitHeight: 40
@@ -1576,6 +1579,9 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
+                // Centred on the picture, above a stacked video footer, so
+                // the panel beside the transport never covers them.
+                anchors.verticalCenterOffset: topControlsPanel.stacked ? -stage.videoFooterHeight / 2 : 0
                 visible: root.canNavigate
                 implicitWidth: 40
                 implicitHeight: 40
@@ -1616,7 +1622,7 @@ Item {
                     text: PdfInfo.pageCount > 0 ? "Page " + root.pdfPage + " of " + PdfInfo.pageCount
                                                 : PdfInfo.error
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: PdfInfo.pageCount > 0 ? Theme.mutedText : Theme.red
                 }
                 PillButton {
@@ -1647,7 +1653,7 @@ Item {
                 // Beside a video's transport it lines up with the bar: the
                 // same bottom and height.
                 readonly property bool besideTransport: root.isVideo && !root.slideshowRunning && !stacked
-                anchors.bottomMargin: stacked ? 62 + (resumePrompt.visible ? resumePrompt.height + 10 : 0)
+                anchors.bottomMargin: stacked ? transport.height + 22 + (resumePrompt.visible ? resumePrompt.height + 10 : 0)
                                               : besideTransport ? transport.anchors.bottomMargin : 11
                 width: topControls.implicitWidth + 10
                 height: besideTransport ? transport.height : topControls.implicitHeight + 10
@@ -1789,7 +1795,7 @@ Item {
                 anchors.leftMargin: 16
                 anchors.rightMargin: topControlsPanel.stacked ? 16 : 12
                 anchors.bottomMargin: 16
-                height: 40
+                height: Math.round(40 * Theme.controlScale)
 
                 // Keep the scrub useful at the minimum window width. Track
                 // selectors appear only when the file has alternatives.
@@ -1850,7 +1856,7 @@ Item {
                     objectName: "videoPlayButton"
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    height: 30
+                    height: Math.round(30 * Theme.controlScale)
                     icon: root.playbackState === MediaPlayer.PlayingState ? "pause" : "play"
                     iconSize: 16
                     toolTip: root.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
@@ -1964,7 +1970,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: transport.clock(root.playbackPosition) + " / " + transport.clock(player ? player.duration : 0)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Osd.mutedText
                 }
 
@@ -1995,7 +2001,7 @@ Item {
                         text: (root.subtitleOffsetMs > 0 ? "+" : "")
                               + (root.subtitleOffsetMs / 1000).toFixed(1) + "s"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Osd.mutedText
 
                         TextMetrics {
@@ -2038,7 +2044,7 @@ Item {
                     objectName: "videoMediaControls"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    implicitHeight: 30
+                    implicitHeight: Math.round(30 * Theme.controlScale)
                     readonly property int audioGap: audioButton.width > 0 && subtitleButton.width > 0
                                                     ? 4 : 0
                     readonly property int subtitleGap: subtitleButton.width > 0 ? 4 : 0
@@ -2056,7 +2062,7 @@ Item {
                         visible: width > 0
                         width: player && player.audioTracks.length > 1 && transport.width >= 520
                                ? implicitWidth : 0
-                        height: 30
+                        height: Math.round(30 * Theme.controlScale)
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
                         label: "Audio " + (root.audioTrackChoice + 1)
@@ -2070,7 +2076,7 @@ Item {
                         visible: width > 0
                         width: root.hasSubtitleChoices && transport.width >= 440
                                ? implicitWidth : 0
-                        height: 30
+                        height: Math.round(30 * Theme.controlScale)
                         anchors.left: audioButton.right
                         anchors.leftMargin: mediaControls.audioGap
                         anchors.verticalCenter: parent.verticalCenter
@@ -2089,7 +2095,7 @@ Item {
                         anchors.leftMargin: mediaControls.subtitleGap
                         anchors.verticalCenter: parent.verticalCenter
                         objectName: "playbackSpeedButton"
-                        height: 30
+                        height: Math.round(30 * Theme.controlScale)
                         label: Number(root.playbackRate.toFixed(2)) + "×"
                         toolTip: "Playback speed"
                         shortcut: "[  ]"
@@ -2103,7 +2109,7 @@ Item {
                         anchors.leftMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         objectName: "videoSoundButton"
-                        height: 30
+                        height: Math.round(30 * Theme.controlScale)
                         icon: root.playbackMuted || root.playbackVolume === 0
                               ? "volume-muted" : "volume"
                         iconSize: 16
@@ -2144,7 +2150,7 @@ Item {
                     onCurrentChanged: if (current !== "") last = current
                     text: current !== "" ? current : last
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: text !== "" && text === Settings.organizationError ? Osd.error : Osd.accent
                 }
             }
@@ -2183,7 +2189,10 @@ Item {
             anchors.top: root.headerShown ? previewHeader.bottom : parent.top
             anchors.bottom: parent.bottom
             anchors.margins: 1
-            width: root.showInfo ? (panel.width < 760 ? 240 : 300) : 0
+            // Wider for larger text, short of most of a narrow window.
+            readonly property int baseWidth: panel.width < 760 ? 240 : 300
+            width: root.showInfo ? Math.max(baseWidth, Math.min(Math.round(baseWidth * Theme.controlScale),
+                                                                Math.round(panel.width * 0.4))) : 0
 
             Rectangle {
                 anchors.left: parent.left
@@ -2270,7 +2279,7 @@ Item {
                         text: root.kindLabel
                         elide: Text.ElideRight
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
 
@@ -2280,7 +2289,7 @@ Item {
                         text: root.fileName
                         elide: Text.ElideMiddle
                         font.family: Theme.fontFamily
-                        font.pixelSize: 16
+                        font.pixelSize: Math.round(16 * Theme.textScale)
                         font.weight: Font.DemiBold
                         color: Theme.brightForeground
                     }
@@ -2296,7 +2305,7 @@ Item {
                             text: root.technicalLabel
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: Math.round(13 * Theme.textScale)
                             color: Theme.foreground
                         }
 
@@ -2310,7 +2319,7 @@ Item {
                             }).join("  ·  ")
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: Math.round(13 * Theme.textScale)
                             color: Theme.mutedText
                         }
 
@@ -2323,7 +2332,7 @@ Item {
                                                       : "PDF support needs Poppler")
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: Math.round(13 * Theme.textScale)
                             color: PdfInfo.error !== "" ? Theme.red : Theme.mutedText
                         }
                     }
@@ -2431,7 +2440,7 @@ Item {
                             activeFocusOnTab: true
                             Accessible.name: "Caption"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: Math.round(13 * Theme.textScale)
                             color: Theme.foreground
                             selectionColor: root.shade(Theme.accent, 0.5)
                             selectedTextColor: Theme.brightForeground
@@ -2473,7 +2482,7 @@ Item {
                             visible: captionField.text === "" && !captionField.activeFocus
                             text: "Add a caption"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: Math.round(13 * Theme.textScale)
                             color: Theme.mutedText
                         }
 
@@ -2539,7 +2548,7 @@ Item {
                                 border.color: Theme.accent
                             }
                             width: parent.width
-                            height: 30
+                            height: Math.round(30 * Theme.controlScale)
 
                             Row {
                                 anchors.left: parent.left
@@ -2557,7 +2566,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "Technical details"
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 13
+                                    font.pixelSize: Math.round(13 * Theme.textScale)
                                     color: Theme.foreground
                                 }
                             }
@@ -2585,7 +2594,7 @@ Item {
                                 visible: MediaInfo.path === root.path && MediaInfo.loading
                                 text: "Reading details…"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 13
+                                font.pixelSize: Math.round(13 * Theme.textScale)
                                 color: Theme.mutedText
                             }
 
@@ -2597,7 +2606,7 @@ Item {
                                     text: modelData
                                     elide: Text.ElideRight
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 13
+                                    font.pixelSize: Math.round(13 * Theme.textScale)
                                     color: Theme.mutedText
                                 }
                             }
@@ -2632,11 +2641,11 @@ Item {
             anchors.topMargin: 6
             anchors.right: parent.right
             anchors.rightMargin: 10
-            width: Math.min(280, panel.width - 40)
+            width: Math.min(280 * Theme.controlScale, panel.width - 40)
             // As tall as its rows where the window has room; it scrolls only
             // when it has to.
             height: Math.max(140, Math.min(actions.contentHeight + 12,
-                                           panel.height - (root.headerShown ? 62 : 20)))
+                                           panel.height - (root.headerShown ? previewHeader.height + 16 : 20)))
             radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
             color: root.shade(Theme.background, 0.98)
             border.width: 1
@@ -2664,14 +2673,14 @@ Item {
                 section.delegate: Text {
                     required property string section
                     width: actions.width
-                    height: 24
+                    height: Math.round(24 * Theme.controlScale)
                     // In line with the rows' labels.
                     leftPadding: 10
                     rightPadding: 10
                     elide: Text.ElideRight
                     text: section
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -2682,7 +2691,7 @@ Item {
                     required property var modelData
                     objectName: "viewerAction_" + modelData.id
                     width: actions.width
-                    height: 30
+                    height: Math.round(30 * Theme.controlScale)
                     activeFocusOnTab: false
 
                     readonly property bool usable: modelData.available
@@ -2726,7 +2735,7 @@ Item {
                         text: row.displayLabel
                               + (row.usable ? "" : "  ·  needs " + row.modelData.hint)
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         font.weight: row.primary ? Font.DemiBold : Font.Normal
                         color: !row.usable
                                ? Theme.mutedText
@@ -2741,7 +2750,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.shortcut
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
 

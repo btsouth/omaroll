@@ -46,17 +46,23 @@ wait "$viewer_tests" || suites_failed=1
 # The profile is also what keeps the renders identical in CI, where no theme is
 # installed at all. Each render gets a profile of its own, so they can run side
 # by side: most of a render is deliberate settling, not work.
-render() { # display theme view size
-  local display="$1" theme="$2" view="$3" size="$4"
-  local profile="$build_dir/render-profile/$theme-$view-$size"
+render() { # display theme view size [text-size]
+  local display="$1" theme="$2" view="$3" size="$4" text="${5:-}"
+  local name="$theme-$view-$size${text:+-text$text}"
+  local profile="$build_dir/render-profile/$name"
   rm -rf -- "$profile"
   mkdir -p "$profile/.local/state/omarchy"
   cp -r "$fixtures/$theme" "$profile/.local/state/omarchy/current"
-  local png="$output_dir/$theme-$view-$size.png"
+  # Omarchy's text size, as `omarchy display text size` writes it.
+  if [[ -n "$text" ]]; then
+    mkdir -p "$profile/.config/omarchy"
+    printf '[font]\nbase-size = %s\n' "$text" >"$profile/.config/omarchy/shell.toml"
+  fi
+  local png="$output_dir/$name.png"
   rm -f -- "$png"
   HOME="$profile" xvfb "$display" timeout 60 "$build_dir/omaroll" --render "$png" \
     --render-view "$view" --render-size "$size" >"$profile/render.log" 2>&1 || {
-    echo "render failed: $theme $view $size" >&2
+    echo "render failed: $name" >&2
     cat "$profile/render.log" >&2
     return 1
   }
@@ -83,6 +89,18 @@ done
 renders+=("dark settings 560x420" "dark browser 560x420")
 renders+=("dark viewer-help 320x240" "light viewer-help 320x240")
 renders+=("dark viewer-info 320x240" "light viewer-info 320x240")
+# Omarchy's largest text size, where rows and bars must grow rather than clip,
+# and its smallest.
+for view in grid detail video context-menu settings browser viewer viewer-menu; do
+  renders+=("dark $view 1280x820 20")
+done
+for view in grid detail selection-menu viewer-video; do
+  renders+=("light $view 560x420 20")
+done
+for view in editors export rename settings; do
+  renders+=("dark $view 560x420 20")
+done
+renders+=("dark viewer-help 320x240 20" "dark grid 1280x820 9")
 
 jobs="${OMAROLL_RENDER_JOBS:-$(( $(nproc) * 3 ))}"
 failed=0

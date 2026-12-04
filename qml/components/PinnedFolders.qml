@@ -21,7 +21,7 @@ Rectangle {
 
     visible: root.hasPins
     implicitWidth: Math.min(560, parent ? parent.width : 560)
-    implicitHeight: 42
+    implicitHeight: Math.round(42 * Theme.controlScale)
     radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 10) : 4
     color: root.shade(Theme.background, 0.80)
     border.width: 1
@@ -66,7 +66,7 @@ Rectangle {
             readonly property string label: root.basename(chip.modelData)
             readonly property bool hovered: openArea.containsMouse
 
-            width: Math.min(220, Math.max(96, labelMetrics.advanceWidth + 52))
+            width: Math.min(220 * Theme.controlScale, Math.max(96, labelMetrics.advanceWidth + 52))
             height: list.height
             radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 8) : 3
             color: chip.hovered
@@ -87,7 +87,7 @@ Rectangle {
                 id: labelMetrics
                 text: chip.label
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 font.weight: Font.DemiBold
             }
 
@@ -100,7 +100,7 @@ Rectangle {
                 text: chip.label
                 elide: Text.ElideMiddle
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: chip.hovered ? Theme.brightForeground : Theme.foreground
             }

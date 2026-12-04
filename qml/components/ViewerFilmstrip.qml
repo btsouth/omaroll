@@ -187,7 +187,7 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "Can't show"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Osd.mutedText
                 }
             }
@@ -196,7 +196,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: tile.video && !tile.broken
                 text: "▶"
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Theme.textScale)
                 color: "#ffffff"
                 style: Text.Outline
                 styleColor: Qt.rgba(0, 0, 0, 0.6)
@@ -223,7 +223,7 @@ Rectangle {
                     id: rawBadgeText
                     anchors.centerIn: parent
                     text: rawBadge.label
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     font.bold: true
                     color: "#ffffff"
                 }

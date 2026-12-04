@@ -91,10 +91,10 @@ hand, run the same command to start getting updates.
 To install one release without adding the repository:
 
 ```bash
-curl -fLO https://github.com/btsouth/omaroll/releases/download/v1.20.1/omaroll-1.20.1-1-x86_64.pkg.tar.zst \
-     -fLO https://github.com/btsouth/omaroll/releases/download/v1.20.1/SHA256SUMS
+curl -fLO https://github.com/btsouth/omaroll/releases/download/v1.21.0/omaroll-1.21.0-1-x86_64.pkg.tar.zst \
+     -fLO https://github.com/btsouth/omaroll/releases/download/v1.21.0/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-sudo pacman -U ./omaroll-1.20.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./omaroll-1.21.0-1-x86_64.pkg.tar.zst
 ```
 
 On ARM, replace `x86_64` with `aarch64` in the package name.
@@ -112,7 +112,7 @@ source build, see [Development](#development).
 The release includes build provenance. To verify the package with GitHub CLI:
 
 ```bash
-gh attestation verify omaroll-1.20.1-1-x86_64.pkg.tar.zst --repo btsouth/omaroll
+gh attestation verify omaroll-1.21.0-1-x86_64.pkg.tar.zst --repo btsouth/omaroll
 ```
 
 ## Open files
@@ -300,7 +300,8 @@ Every viewer shortcut is listed in [Shortcuts](docs/shortcuts.md#viewer), and
 - **Media keys and players.** A playing video answers media keys and the
   shell's player controls, with a poster frame as its cover art.
 - **Present and finish.** Run a fullscreen slideshow, choose a screenshot
-  background for sharing, and follow your Omarchy palette and font as they change.
+  background for sharing, set a picture or video as the desktop background, and
+  follow your Omarchy palette, font and text size as they change.
 
 Settings, the gear in the library header, is grouped into Library,
 Viewer, Video, Search and text, Albums and backups, Integration and About, with
@@ -396,7 +397,8 @@ Documents: PDF. Thumbnails, previews, and page counts use Poppler locally.
 ## Theme and window rules
 
 Omaroll paints its own translucent chrome from your theme and draws every
-thumbnail fully opaque on top. Omaroll's rules keep its windows fully opaque
+thumbnail fully opaque on top. Its text follows `omarchy display text size`
+while it runs, and menus, bars and rows grow with larger text. Omaroll's rules keep its windows fully opaque
 when Omarchy's Glassy look fades every other window, which would wash out the
 pictures. They also float the viewer, centred, the way Omarchy floats its own
 viewer; the viewer then opens at most of the screen's size, and the library

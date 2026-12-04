@@ -33,7 +33,7 @@ Item {
     }
     // Under each picture, so the picture's own centre sits this much higher
     // than its cell's.
-    readonly property int factsHeight: 68
+    readonly property int factsHeight: Math.round(68 * Theme.controlScale)
 
     // A keep-one cleanup finished: what to report and its undo step, if any.
     signal finished(string message, int undoId)
@@ -204,29 +204,34 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 50
+            height: Math.round(50 * Theme.controlScale)
 
             Text {
+                id: compareTitle
                 anchors.left: parent.left
                 anchors.leftMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
                 text: "Compare"
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
             Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 100
+                // At 100, or clear of a title that larger text has widened.
+                anchors.left: compareTitle.right
+                anchors.leftMargin: Math.max(16, 80 - compareTitle.width)
+                anchors.right: parent.right
+                anchors.rightMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
                 // The zoom is relative to fitting each picture in its cell, so
                 // 1 is Fit, as the toolbar says, not the picture at 100%.
                 text: root.imageCount + (root.imageCount === 1 ? " picture" : " pictures")
                       + "  ·  " + (root.zoom === 1 && root.panX === 0 && root.panY === 0
                                    ? "Fit" : Math.round(root.zoom * 100) + "% of fit")
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
         }
@@ -428,7 +433,7 @@ Item {
                                             anchors.centerIn: parent
                                             text: "Largest"
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: 11
+                                            font.pixelSize: Math.round(11 * Theme.textScale)
                                             font.weight: Font.DemiBold
                                             color: Theme.background
                                         }
@@ -438,7 +443,7 @@ Item {
                                         elide: Text.ElideMiddle
                                         text: cell.modelData.substring(cell.modelData.lastIndexOf("/") + 1)
                                         font.family: Theme.fontFamily
-                                        font.pixelSize: 11
+                                        font.pixelSize: Math.round(11 * Theme.textScale)
                                         font.weight: Font.DemiBold
                                         color: Theme.brightForeground
                                     }
@@ -449,7 +454,7 @@ Item {
                                     elide: Text.ElideRight
                                     text: root.factLine(cell.modelData)
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: Math.round(11 * Theme.textScale)
                                     color: Theme.foreground
                                 }
                                 Text {
@@ -458,7 +463,7 @@ Item {
                                     text: root.facts[cell.modelData] !== undefined
                                           ? root.facts[cell.modelData].folder : ""
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: Math.round(11 * Theme.textScale)
                                     color: Theme.mutedText
                                 }
                             }

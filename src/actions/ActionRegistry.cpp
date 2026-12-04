@@ -328,7 +328,7 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
        .program = u"omarchy-theme-bg-set"_s,
        .arguments = {u"{path}"_s},
        .packageHint = u"Omarchy"_s,
-       .media = Still,
+       .media = Background,
        .raws = false,
        .confirmation = u"Set as current background"_s},
 
@@ -487,7 +487,15 @@ void ActionRegistry::probeThenLaunch(const Definition& definition, const QString
   timeout->start();
 }
 
-bool ActionRegistry::applies(const Definition& definition, bool video, bool document, bool raw) {
+bool ActionRegistry::isBackgroundVideo(const QString& path) {
+  static const QStringList suffixes = {u"mp4"_s, u"m4v"_s, u"mov"_s,
+                                       u"webm"_s, u"mkv"_s, u"avi"_s};
+  return suffixes.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive);
+}
+
+bool ActionRegistry::applies(const Definition& definition, bool video, bool document,
+                             const QString& path) {
+  const bool raw = !path.isEmpty() && CameraRaw::isRawFile(path);
   if (raw && !definition.raws) {
     return false;
   }
@@ -505,6 +513,8 @@ bool ActionRegistry::applies(const Definition& definition, bool video, bool docu
     return !video;
   case Media::Raw:
     return raw && !video && !document;
+  case Media::Background:
+    return !document && (!video || isBackgroundVideo(path));
   case Media::Any:
     return true;
   }
@@ -542,8 +552,7 @@ bool ActionRegistry::appliesTo(const QString& id, bool video) const {
 bool ActionRegistry::appliesToKind(const QString& id, bool video, bool document,
                                    const QString& path) const {
   const Definition* definition = find(id);
-  return definition && applies(*definition, video, document,
-                               !path.isEmpty() && CameraRaw::isRawFile(path));
+  return definition && applies(*definition, video, document, path);
 }
 
 QString ActionRegistry::primaryActionFor(bool video) const {
@@ -563,12 +572,11 @@ QVariantList ActionRegistry::actionsFor(bool video) const { return actionsForKin
 
 QVariantList ActionRegistry::actionsForKind(bool video, bool document,
                                             const QString& path) const {
-  const bool raw = !path.isEmpty() && CameraRaw::isRawFile(path);
   QVariantList rows;
   const QString mime = path.isEmpty() ? QString() : QMimeDatabase().mimeTypeForFile(path).name();
   refreshAlternatives();
   for (const Definition& definition : m_definitions) {
-    if (!definition.visible || !applies(definition, video, document, raw)) {
+    if (!definition.visible || !applies(definition, video, document, path)) {
       continue;
     }
 

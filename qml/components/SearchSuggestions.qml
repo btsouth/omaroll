@@ -40,7 +40,7 @@ Popup {
     focus: false
     modal: false
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-    implicitHeight: Math.min(list.contentHeight, 8 * 30) + topPadding + bottomPadding
+    implicitHeight: Math.min(list.contentHeight, 8 * Math.round(30 * Theme.controlScale)) + topPadding + bottomPadding
 
     background: Rectangle {
         color: root.shade(Theme.background, 0.98)
@@ -66,7 +66,7 @@ Popup {
             required property int index
             readonly property bool current: index === root.highlighted
             width: ListView.view.width
-            height: 30
+            height: Math.round(30 * Theme.controlScale)
             radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 3) : 2
             color: current ? root.shade(Theme.accent, 0.20)
                            : rowHover.hovered ? root.shade(Theme.foreground, 0.07) : "transparent"
@@ -83,7 +83,7 @@ Popup {
                 text: row.modelData.label
                 elide: Text.ElideMiddle
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 font.weight: row.current ? Font.DemiBold : Font.Normal
                 color: row.current ? Theme.brightForeground : Theme.foreground
             }
@@ -94,7 +94,7 @@ Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.detail
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
             HoverHandler { id: rowHover }

@@ -18,7 +18,7 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         text: "Match"
         font.family: Theme.fontFamily
-        font.pixelSize: 11
+        font.pixelSize: Math.round(11 * Theme.textScale)
         color: Theme.mutedText
     }
 

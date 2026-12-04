@@ -73,7 +73,7 @@ Item {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(440, root.width - 60)
+        width: Math.min(440 * Theme.controlScale, root.width - 60)
         objectName: "renamePanel"
         // Sized to what it holds, so the space under the buttons matches
         // the space over the title, with or without a message.
@@ -100,14 +100,14 @@ Item {
             Text {
                 text: root.hasSidecar ? "Rename file and its sidecar" : "Rename file"
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
 
             Rectangle {
                 width: parent.width
-                height: 34
+                height: Math.round(34 * Theme.controlScale)
                 radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                 color: root.shade(Theme.foreground, 0.06)
                 border.width: 1
@@ -129,7 +129,7 @@ Item {
                         clip: true
                         maximumLength: 220
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         color: Theme.foreground
                         selectionColor: root.shade(Theme.accent, 0.5)
                         selectedTextColor: Theme.brightForeground
@@ -141,9 +141,12 @@ Item {
                     Text {
                         id: extension
                         anchors.verticalCenter: parent.verticalCenter
+                        // A long suffix at large text leaves the name half the field.
+                        width: Math.min(implicitWidth, parent.width / 2)
+                        elide: Text.ElideLeft
                         text: root.suffix
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         color: Theme.mutedText
                     }
                 }
@@ -156,7 +159,7 @@ Item {
                 text: root.errorMessage
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.red
             }
 

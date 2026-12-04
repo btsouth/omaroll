@@ -76,6 +76,10 @@ FocusScope {
         suggestions.room = Math.max(0, suggestions.upward ? above : below)
     }
 
+    // A text size change resizes the field and the rows while the list is
+    // open: measure again then, not on the next keystroke.
+    onHeightChanged: if (suggestions.visible) Qt.callLater(root.placeSuggestions)
+
     function add(name) {
         if (root.paths.length === 0) return
         const typed = root.normalized(name)
@@ -115,8 +119,8 @@ FocusScope {
         return true
     }
 
-    implicitWidth: 200
-    implicitHeight: 30
+    implicitWidth: Math.round(200 * Theme.controlScale)
+    implicitHeight: Math.round(30 * Theme.controlScale)
 
     // What was typed belongs to the files it was typed for.
     onPathsChanged: {
@@ -159,7 +163,7 @@ FocusScope {
         // Tag names keep 80 characters (TagNames::normalized).
         maximumLength: 80
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: Math.round(13 * Theme.textScale)
         color: root.textColour
         selectionColor: root.shade(root.accentColour, 0.5)
         selectedTextColor: root.osd ? Osd.brightForeground : Theme.brightForeground
@@ -212,7 +216,7 @@ FocusScope {
         text: "Add tag"
         elide: Text.ElideRight
         font.family: Theme.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: Math.round(13 * Theme.textScale)
         color: root.mutedColour
     }
 
@@ -230,7 +234,8 @@ FocusScope {
         property bool upward: false
         // The space the list may take on its side of the field.
         property real room: 0
-        readonly property int rowHeight: 28
+        readonly property int rowHeight: Math.round(28 * Theme.controlScale)
+        onRowHeightChanged: if (visible) Qt.callLater(root.placeSuggestions)
         visible: root.rows.length > 0 && input.activeFocus
         // The field keeps the keyboard; the list only shows and takes clicks.
         focus: false
@@ -299,7 +304,7 @@ FocusScope {
                                                : row.modelData.name
                     elide: Text.ElideMiddle
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Theme.textScale)
                     color: row.modelData.create ? root.accentColour : root.textColour
                 }
                 MouseArea {

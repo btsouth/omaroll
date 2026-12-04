@@ -35,7 +35,7 @@ Item {
             text: root.title
             wrapMode: Text.WordWrap
             font.family: Theme.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: Math.round(13 * Theme.textScale)
             color: Theme.foreground
         }
         Text {
@@ -45,7 +45,7 @@ Item {
             text: root.detail
             wrapMode: Text.WordWrap
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * Theme.textScale)
             lineHeight: 1.15
             color: root.detailColor
         }

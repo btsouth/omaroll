@@ -89,7 +89,7 @@ Popup {
         if (Editors.setPreferred(id)) root.selectedId = id
     }
 
-    width: Math.min(500, parent.width - 60)
+    width: Math.min(500 * Theme.controlScale, parent.width - 60)
     height: Math.min(parent.height - 60, contentItem.implicitHeight + 44)
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
@@ -141,8 +141,9 @@ Popup {
             Text {
                 width: parent.width
                 text: "Open RAW in an editor"
+                wrapMode: Text.Wrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -152,7 +153,7 @@ Popup {
                 text: root.fileName(root.path)
                 elide: Text.ElideMiddle
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
@@ -172,7 +173,7 @@ Popup {
                                                           : modelData.available
 
                         width: parent.width
-                        height: 38
+                        height: Math.round(38 * Theme.controlScale)
                         radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                         color: root.selectedId === candidateRow.modelData.id
                                ? root.shade(Theme.accent, 0.16)
@@ -192,7 +193,7 @@ Popup {
                             text: candidateRow.modelData.label
                             elide: Text.ElideRight
                             font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * Theme.textScale)
                             color: root.selectedId === candidateRow.modelData.id
                                    ? Theme.brightForeground : Theme.foreground
                         }
@@ -209,7 +210,7 @@ Popup {
                                         ? "Not configured" : "Not available")
                                      : "Not installed")
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.mutedText
                         }
 
@@ -251,13 +252,13 @@ Popup {
                 text: root.hint
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.yellow
             }
 
             Rectangle {
                 width: parent.width
-                height: 36
+                height: Math.round(36 * Theme.controlScale)
                 radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 3
                 color: root.shade(Theme.foreground, 0.06)
                 border.width: 1
@@ -275,7 +276,7 @@ Popup {
                     clip: true
                     text: root.customDraft
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.foreground
                     selectionColor: root.shade(Theme.accent, 0.5)
                     selectedTextColor: Theme.brightForeground
@@ -293,10 +294,13 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    elide: Text.ElideRight
                     visible: customInput.text === ""
                     text: "Custom command, for example rawtherapee {path}"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Theme.textScale)
                     color: Theme.mutedText
                 }
             }
@@ -306,18 +310,23 @@ Popup {
                 text: "Use {path} where the file should go; without it, the path is appended."
                 wrapMode: Text.WordWrap
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
 
-            Row {
+            // One row where it fits. At large text in a narrow window, Always
+            // ask takes its own line and the buttons stay right-aligned below.
+            Flow {
+                id: chooserFooter
                 width: parent.width
                 spacing: 8
+                readonly property bool stacked: alwaysAsk.width + cancelButton.width
+                                                + openButton.width + spacing * 2 > width
 
                 Item {
                     id: alwaysAsk
-                    width: 168
-                    height: 24
+                    width: Math.round(168 * Theme.controlScale)
+                    height: Math.round(26 * Theme.controlScale)
 
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
@@ -342,7 +351,7 @@ Popup {
                                 visible: Editors.alwaysChoose
                                 text: "✓"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * Theme.textScale)
                                 font.weight: Font.DemiBold
                                 color: Theme.brightForeground
                             }
@@ -352,7 +361,7 @@ Popup {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "Always ask"
                             font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.foreground
                         }
                     }
@@ -367,15 +376,15 @@ Popup {
                 }
 
                 Item {
-                    width: Math.max(0, parent.width - alwaysAsk.width
-                                    - cancelButton.width - openButton.width - parent.spacing * 3)
+                    width: Math.max(0, Math.floor(parent.width
+                                    - (chooserFooter.stacked ? 0 : alwaysAsk.width + parent.spacing)
+                                    - cancelButton.width - openButton.width - parent.spacing * 2))
                     height: 1
                 }
 
                 PillButton {
                     id: cancelButton
                     objectName: "editorChooserCancel"
-                    anchors.verticalCenter: parent.verticalCenter
                     label: "Cancel"
                     onClicked: root.close()
                 }
@@ -383,7 +392,6 @@ Popup {
                 PillButton {
                     id: openButton
                     objectName: "editorChooserOpen"
-                    anchors.verticalCenter: parent.verticalCenter
                     label: "Open"
                     active: true
                     enabled: root.selectedId !== ""

@@ -254,16 +254,18 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 54
+            height: Math.round(54 * Theme.controlScale)
 
             Text {
                 id: title
                 anchors.left: parent.left
                 anchors.leftMargin: 20
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, parent.width - 40)
+                elide: Text.ElideRight
                 text: "Crop, rotate, resize"
                 font.family: Theme.fontFamily
-                font.pixelSize: 15
+                font.pixelSize: Math.round(15 * Theme.textScale)
                 font.weight: Font.DemiBold
                 color: Theme.brightForeground
             }
@@ -278,7 +280,7 @@ Item {
                 elide: Text.ElideMiddle
                 text: root.fileName
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
         }
@@ -323,7 +325,7 @@ Item {
                       ? (root.previewProblem !== "" ? root.previewProblem : "Could not read this file")
                       : (root.saving ? "Saving…" : "Loading…")
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Theme.textScale)
                 color: preview.status === Image.Error ? Theme.red : Theme.mutedText
             }
 
@@ -528,7 +530,7 @@ Item {
             anchors.leftMargin: 20
             anchors.rightMargin: 20
             anchors.bottomMargin: 12
-            height: flow.height + (wide ? 0 : footerGap + 26)
+            height: flow.height + (wide ? 0 : footerGap + Math.round(26 * Theme.controlScale))
 
             // Room for the result beside the ratios and the actions beside
             // the resize controls, measured in the theme's font: a wider
@@ -555,17 +557,17 @@ Item {
                                                     + sizeFields.implicitWidth + flow.spacing
                                                     + actions.implicitWidth + 10
             readonly property bool compact: width < 720
-            readonly property int labelWidth: 64
+            readonly property int labelWidth: Math.round(64 * Theme.controlScale)
             // The same gap a break leaves between two groups.
             readonly property int footerGap: 2 * flow.spacing + 1
 
             component GroupLabel: Text {
                 visible: !controls.compact
                 width: controls.labelWidth
-                height: 26
+                height: Math.round(26 * Theme.controlScale)
                 verticalAlignment: Text.AlignVCenter
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: Theme.mutedText
             }
             // A positioner skips an item with no height, so a break is 1 px.
@@ -580,7 +582,7 @@ Item {
                 property Item next
                 visible: controls.compact
                 width: 9
-                height: 26
+                height: Math.round(26 * Theme.controlScale)
                 opacity: x > 0 && next && x + width + flow.spacing + next.width <= flow.width
                          ? 1 : 0
                 Rectangle {
@@ -634,7 +636,7 @@ Item {
                 Item {
                     visible: controls.wide
                     width: result.width + 10
-                    height: 26
+                    height: Math.round(26 * Theme.controlScale)
                 }
 
                 LineBreak {}
@@ -672,7 +674,7 @@ Item {
                 }
 
                 Row {
-                    height: 26
+                    height: Math.round(26 * Theme.controlScale)
                     spacing: 6
                     leftPadding: controls.compact ? 0 : 12
                     Text {
@@ -680,7 +682,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Straighten"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.mutedText
                     }
                     Slider {
@@ -689,7 +691,7 @@ Item {
                         width: controls.compact ? 100 : 130
                         // The row's height, not the style's taller default,
                         // so a wrapped line cannot reach the buttons above it.
-                        height: 26
+                        height: Math.round(26 * Theme.controlScale)
                         anchors.verticalCenter: parent.verticalCenter
                         from: -15
                         to: 15
@@ -742,10 +744,10 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 36
+                        width: Math.round(36 * Theme.controlScale)
                         text: root.straighten.toFixed(1) + "°"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * Theme.textScale)
                         color: Theme.foreground
                     }
                 }
@@ -787,15 +789,15 @@ Item {
                     TextField {
                         id: widthField
                         objectName: "correctionWidth"
-                        width: controls.compact ? 64 : 92
-                        height: 26
+                        width: Math.round((controls.compact ? 64 : 92) * Theme.controlScale)
+                        height: Math.round(26 * Theme.controlScale)
                         topPadding: 0
                         bottomPadding: 0
                         verticalAlignment: TextInput.AlignVCenter
                         placeholderText: "W"
                         text: root.targetWidth > 0 ? String(root.targetWidth) : ""
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         color: Theme.brightForeground
                         inputMethodHints: Qt.ImhDigitsOnly
                         validator: IntValidator { bottom: 1; top: 40000 }
@@ -812,20 +814,20 @@ Item {
                         text: "×"
                         color: Theme.mutedText
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                     }
                     TextField {
                         id: heightField
                         objectName: "correctionHeight"
-                        width: controls.compact ? 64 : 92
-                        height: 26
+                        width: Math.round((controls.compact ? 64 : 92) * Theme.controlScale)
+                        height: Math.round(26 * Theme.controlScale)
                         topPadding: 0
                         bottomPadding: 0
                         verticalAlignment: TextInput.AlignVCenter
                         placeholderText: "H"
                         text: root.targetHeight > 0 ? String(root.targetHeight) : ""
                         font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Theme.textScale)
                         color: Theme.brightForeground
                         inputMethodHints: Qt.ImhDigitsOnly
                         validator: IntValidator { bottom: 1; top: 40000 }
@@ -843,7 +845,7 @@ Item {
                 Item {
                     visible: controls.wide
                     width: actions.width + 10
-                    height: 26
+                    height: Math.round(26 * Theme.controlScale)
                 }
             }
 
@@ -851,7 +853,7 @@ Item {
                 id: result
                 objectName: "correctionResult"
                 x: controls.wide ? controls.width - width : 0
-                y: (controls.wide ? cropLabel.y : actions.y) + (26 - height) / 2
+                y: (controls.wide ? cropLabel.y : actions.y) + (Math.round(26 * Theme.controlScale) - height) / 2
                 // Capped when wide, so a long error elides rather than
                 // squeezing the ratios off their line.
                 width: controls.wide ? Math.min(Math.ceil(resultMetrics.advanceWidth),
@@ -877,7 +879,7 @@ Item {
                     return "Output " + base
                 }
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * Theme.textScale)
                 color: root.errorText !== "" ? Theme.red : Theme.mutedText
 
                 // Measured apart from the Text, whose own implicit width
@@ -895,8 +897,19 @@ Item {
                 x: controls.width - width
                 y: controls.wide ? resizeLabel.y : flow.height + controls.footerGap
                 spacing: 8
+                // Where the words do not fit across the sheet, as with large
+                // text in a narrow window, the buttons share it and elide.
+                readonly property var pills: [resetButton, cancelButton, copyRegionButton, saveButton]
+                readonly property real limit: {
+                    let natural = 4 + spacing * 4
+                    for (const pill of pills) natural += pill.naturalWidth
+                    return natural <= controls.width ? Infinity
+                           : Math.floor((controls.width - 4 - spacing * 4) / pills.length)
+                }
 
                 PillButton {
+                    id: resetButton
+                    maximumWidth: actions.limit
                     label: "Reset"
                     onClicked: root.reset()
                 }
@@ -904,11 +917,15 @@ Item {
                 Item { width: 4; height: 1 }
 
                 PillButton {
+                    id: cancelButton
+                    maximumWidth: actions.limit
                     label: root.saving ? "Close" : "Cancel"
                     toolTip: root.saving ? "Saving continues after closing" : ""
                     onClicked: root.close()
                 }
                 PillButton {
+                    id: copyRegionButton
+                    maximumWidth: actions.limit
                     objectName: "correctionCopyRegion"
                     label: controls.compact ? "Copy" : "Copy region"
                     toolTip: "Copy the cropped region to the clipboard"
@@ -916,6 +933,8 @@ Item {
                     onClicked: root.copyRegion()
                 }
                 PillButton {
+                    id: saveButton
+                    maximumWidth: actions.limit
                     objectName: "correctionSave"
                     label: root.saving ? "Saving…" : root.animated ? "Save first frame" : controls.compact ? "Save" : "Save a copy"
                     toolTip: root.animated ? "Animation is saved as a still first frame" : "Save a corrected copy beside the original"
