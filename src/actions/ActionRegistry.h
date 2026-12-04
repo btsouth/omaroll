@@ -105,6 +105,9 @@ public:
 
   // One source for shortcut handlers, action rows and hover help.
   Q_INVOKABLE QString shortcutFor(const QString& id) const;
+  // The action's label, which can depend on the tool installed; empty when
+  // there is no such action.
+  Q_INVOKABLE QString labelFor(const QString& id) const;
 
   // Whether an action makes sense for this medium, so a shortcut pressed on
   // the wrong kind of file is refused with a word rather than handed to a tool
@@ -122,8 +125,12 @@ private:
                                     bool raw = false);
   [[nodiscard]] const Definition* find(const QString& id) const;
   [[nodiscard]] static QList<Definition> buildTable();
+  // Annotate and the full-size view pick between two tools. When the one
+  // picked has gone, say after an update swapped Tensaku for Omasnap, pick
+  // again rather than wait for a restart.
+  void refreshAlternatives() const;
 
   ActionLauncher* m_launcher = nullptr;
-  QList<Definition> m_definitions;
+  mutable QList<Definition> m_definitions;
   QSet<QString> m_probingOutputs;
 };

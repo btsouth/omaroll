@@ -5,6 +5,7 @@
 #include "app/VideoPlayback.h"
 #include "edit/ImageEditor.h"
 #include "sources/CameraRaw.h"
+#include "sources/CaptureLocations.h"
 #include "sources/FileVersion.h"
 
 #include <QFile>
@@ -14,6 +15,7 @@
 #include <QProcess>
 #include <QTimer>
 #include <algorithm>
+#include <initializer_list>
 #include <QStandardPaths>
 #include <QVariantMap>
 #include <QtConcurrent>
@@ -23,15 +25,21 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-QString ocrLanguages() {
-  // Same variable omarchy-capture-text honours.
-  const QString configured = qEnvironmentVariable("OMARCHY_OCR_LANGS");
-  return configured.isEmpty() ? u"eng"_s : configured;
-}
+// The languages Omasnap and omarchy-capture-text read.
+QString ocrLanguages() { return CaptureLocations::ocrLanguages(); }
 
 } // namespace
 
 namespace {
+
+// The first of |programs| on PATH, or the first one, so a missing tool
+// still names the one Omarchy ships in its install hint.
+QString firstInstalled(std::initializer_list<QString> programs) {
+  for (const QString& program : programs) {
+    if (!QStandardPaths::findExecutable(program).isEmpty()) return program;
+  }
+  return *programs.begin();
+}
 
 ActionRegistry::Definition annotateRow() {
   using Media = ActionRegistry::Media;
@@ -46,6 +54,21 @@ ActionRegistry::Definition annotateRow() {
             .media = Media::Still,
             .raws = false};
   }
+  // Omasnap is Omarchy's editor now: it opens the picture and saves what is
+  // drawn as a new PNG in ~/Pictures/Screenshots, never over the source.
+  if (firstInstalled({u"omasnap"_s, u"tensaku"_s}) == u"omasnap"_s) {
+    return {.id = u"annotate"_s,
+            .label = u"Annotate"_s,
+            .program = u"omasnap"_s,
+            .arguments = {u"--file"_s, u"{path}"_s},
+            .shortcut = ShortcutTable::hint(QStringLiteral("library"), QStringLiteral("annotate")),
+            .packageHint = u"omasnap"_s,
+            .media = Media::Still,
+            .raws = false};
+  }
+  // Tensaku, where an older system still has it. tensaku-edit, Omarchy's old
+  // wrapper, saved over the input, so this calls tensaku itself with the
+  // wrapper's flags and a new output name.
   return {.id = u"annotate"_s,
           .label = u"Annotate"_s,
           .program = u"tensaku"_s,
@@ -55,6 +78,40 @@ ActionRegistry::Definition annotateRow() {
                         u"wl-copy"_s},
           .shortcut = ShortcutTable::hint(QStringLiteral("library"), QStringLiteral("annotate")),
           .packageHint = u"tensaku"_s,
+          .media = Media::Still,
+          .raws = false};
+}
+
+// Whether this Omarchy ships Omaview (4.6 on), so a missing viewer names the
+// package this system can install.
+bool omarchyShipsOmaview() {
+  const QString root = qEnvironmentVariable("OMARCHY_PATH", u"/usr/share/omarchy"_s);
+  QFile defaults(root + u"/default/applications/mimeapps.list"_s);
+  return defaults.open(QIODevice::ReadOnly) && defaults.read(256 * 1024).contains("omaview.desktop");
+}
+
+// Omarchy's own viewer at full size: Omaview since Omarchy 4.6, imv before.
+// Omaview whenever it is installed; with neither, the hint names the one this
+// system can install.
+ActionRegistry::Definition viewRow() {
+  using Media = ActionRegistry::Media;
+  const bool omaview = !QStandardPaths::findExecutable(u"omaview"_s).isEmpty();
+  const bool imv = !QStandardPaths::findExecutable(u"imv"_s).isEmpty();
+  const QString viewer = omaview || (!imv && omarchyShipsOmaview()) ? u"omaview"_s : u"imv"_s;
+  if (viewer == u"omaview"_s) {
+    return {.id = u"view"_s,
+            .label = u"Open in Media Viewer"_s,
+            .program = u"omaview"_s,
+            .arguments = {u"open"_s, u"{path}"_s},
+            .packageHint = u"omaview"_s,
+            .media = Media::Still,
+            .raws = false};
+  }
+  return {.id = u"view"_s,
+          .label = u"View full size"_s,
+          .program = u"imv"_s,
+          .arguments = {u"{path}"_s},
+          .packageHint = u"imv"_s,
           .media = Media::Still,
           .raws = false};
 }
@@ -210,11 +267,8 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
        .label = u"Find similar pictures"_s,
        .media = Still},
 
-      // tensaku-edit, Omarchy's wrapper, saves over the input. Fine for the
-      // screenshot it was written for, not for a photo omaroll also offers
-      // this on, so the default calls tensaku itself with the wrapper's own
-      // flags and a new output name. A user who set their own editor gets it
-      // with the bare path, as omarchy-capture-screenshot would hand it over.
+      // OMARCHY_SCREENSHOT_EDITOR, which older Omarchy set and Omaroll still
+      // honours as its own override, gets the bare path; otherwise Omasnap.
       annotateRow(),
 
       // Omaframe accepts an existing image and opens the same annotation,
@@ -265,13 +319,7 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
        .media = Still,
        .raws = false},
 
-      {.id = u"view"_s,
-       .label = u"View full size"_s,
-       .program = u"imv"_s,
-       .arguments = {u"{path}"_s},
-       .packageHint = u"imv"_s,
-       .media = Still,
-       .raws = false},
+      viewRow(),
 
       // Omarchy owns applying and persisting the current background. Keep the
       // library read-only and hand it the original path unchanged.
@@ -463,7 +511,17 @@ bool ActionRegistry::applies(const Definition& definition, bool video, bool docu
   return false;
 }
 
+void ActionRegistry::refreshAlternatives() const {
+  for (Definition& definition : m_definitions) {
+    if (definition.id != u"annotate"_s && definition.id != u"view"_s) continue;
+    if (!QStandardPaths::findExecutable(definition.program).isEmpty()) continue;
+    // Assigned in place, so a pointer find() handed out stays valid.
+    definition = definition.id == u"annotate"_s ? annotateRow() : viewRow();
+  }
+}
+
 const ActionRegistry::Definition* ActionRegistry::find(const QString& id) const {
+  if (id == u"annotate"_s || id == u"view"_s) refreshAlternatives();
   for (const Definition& definition : m_definitions) {
     if (definition.id == id) {
       return &definition;
@@ -508,6 +566,7 @@ QVariantList ActionRegistry::actionsForKind(bool video, bool document,
   const bool raw = !path.isEmpty() && CameraRaw::isRawFile(path);
   QVariantList rows;
   const QString mime = path.isEmpty() ? QString() : QMimeDatabase().mimeTypeForFile(path).name();
+  refreshAlternatives();
   for (const Definition& definition : m_definitions) {
     if (!definition.visible || !applies(definition, video, document, raw)) {
       continue;
@@ -578,6 +637,11 @@ bool ActionRegistry::available(const QString& id) const {
 QString ActionRegistry::shortcutFor(const QString& id) const {
   const Definition* definition = find(id);
   return definition ? definition->shortcut : QString();
+}
+
+QString ActionRegistry::labelFor(const QString& id) const {
+  const Definition* definition = find(id);
+  return definition ? definition->label : QString();
 }
 
 bool ActionRegistry::run(const QString& id, const QString& path) {

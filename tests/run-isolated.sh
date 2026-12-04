@@ -17,7 +17,9 @@ args=(--ro-bind / / --dev-bind /dev /dev --tmpfs /tmp
       --setenv QT_QPA_PLATFORMTHEME ""
       --setenv QT_AUDIO_BACKEND pulseaudio
       --setenv PULSE_SERVER unix:/nonexistent
-      --setenv PIPEWIRE_REMOTE omaroll-no-audio)
+      --setenv PIPEWIRE_REMOTE omaroll-no-audio
+      --unsetenv OMASNAP_SCREENSHOT_DIR
+      --unsetenv OMASNAP_OCR_LANGS)
 if [[ -d /dev/snd ]]; then args+=(--tmpfs /dev/snd); fi
 if [[ -d /tmp/.X11-unix ]]; then
   args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)

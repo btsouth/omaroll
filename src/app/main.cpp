@@ -173,7 +173,7 @@ Usage:
 
 Pictures and videos open in the viewer, which steps through the rest of their
 folder in name order. Multiple files open as a selection in the supplied
-order. A PDF opens in the desktop's document viewer (Papers on Omarchy), or in
+order. A PDF opens in the desktop's document viewer (Papers from Omarchy 4.6), or in
 the library when none is installed or it cannot be started. A folder or no
 argument at all opens the library. Use -- before filenames that begin with a
 dash. Press ? or F1 in any window for shortcuts.
@@ -184,7 +184,8 @@ Options:
                          library if it is not already watched.
   --start <time>         Start the request's first video at seconds, mm:ss or
                          hh:mm:ss (fractions allowed). Overrides saved resume.
-  --set-default [group]  Use Omaroll for a group of file types: images,
+  --set-default [group]  Open a group of file types with Omaroll from the file
+                         manager, instead of the desktop's own viewer: images,
                          videos, or all (images and videos, the default).
                          Add --verbose to list every type.
   --unset-default [group]
@@ -212,7 +213,7 @@ Options:
   --help                 Show this message.
 
 Examples:
-  omaroll --set-default          Open pictures and videos with Omaroll
+  omaroll                        Open the library
   omaroll photo.jpg              View a picture and step through its folder
   omaroll ~/Pictures             Browse a folder in the library
   omaroll --start=1:23 clip.mp4  Play a video from 1 minute 23 seconds
@@ -542,8 +543,8 @@ int main(int argc, char* argv[]) {
       out << "To undo: omaroll --unset-default" << (group == u"all" ? QString() : u' ' + group)
           << Qt::endl;
     }
-    // Without the rules a stock Omarchy tiles and dims the viewer it just
-    // made the default. Said until they are installed or the offer is turned
+    // Without the rules a stock Omarchy tiles the viewer it just made the
+    // default. Said until they are installed or the offer is turned
     // down in the library.
     if (!unset && defaults.succeeded() &&
         HyprlandSetup::rulesState(HyprlandSetup::defaultDirectory()) ==
@@ -782,6 +783,7 @@ int main(int argc, char* argv[]) {
     // Point every location resolver at the fictional tree. Setting the
     // environment is what makes this a genuine end-to-end run rather than a
     // special path through the model.
+    qputenv("OMASNAP_SCREENSHOT_DIR", layout.pictures.toUtf8());
     qputenv("OMARCHY_SCREENSHOT_DIR", layout.pictures.toUtf8());
     qputenv("OMARCHY_SCREENRECORD_DIR", layout.videos.toUtf8());
     qputenv("XDG_PICTURES_DIR", layout.pictures.toUtf8());

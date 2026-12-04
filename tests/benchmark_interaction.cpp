@@ -237,7 +237,7 @@ int main(int argc, char** argv) {
   const QByteArray empty = profile.filePath(u"empty"_s).toUtf8();
   QDir().mkpath(QString::fromUtf8(empty));
   for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR",
-                           "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"}) qputenv(name, empty);
+                           "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"}) qputenv(name, empty);
   disableHeadlessAudio();
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_FORCE_STDERR_LOGGING", "1");

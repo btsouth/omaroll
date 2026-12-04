@@ -216,6 +216,68 @@ private slots:
     QTRY_VERIFY(QFileInfo::exists(scratch.filePath(QStringLiteral("folder.log"))));
     QVERIFY(unrelated.items.isEmpty());
   }
+  // Omarchy's Folio is not D-Bus activatable under its own name, but the
+  // generic FileManager1 service starts it, so the file is still selected.
+  void aFolderHandlerThatOwnsTheGenericServiceSelectsTheFile() {
+    // The fake service runs in this test process, so the handler and the
+    // service file name this binary: the name's owner is then the handler.
+    // Named through a link in the scratch folder, so a build path with
+    // spaces still reads as one word in Exec.
+    const QString self = scratch.filePath(QStringLiteral("this-test"));
+    QFile::remove(self);
+    QVERIFY(QFile::link(QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath(), self));
+    QVERIFY(QDir().mkpath(scratch.filePath(QStringLiteral("dbus-1/services"))));
+    const auto serviceStarts = [this](const QString& program) {
+      return writeFile(QStringLiteral("dbus-1/services/org.freedesktop.FileManager1.service"),
+                       "[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=" + program.toUtf8() + "\n");
+    };
+    const auto handlerStarts = [this](const QString& program) {
+      return writeFile(QStringLiteral("applications/org.omaroll.TestFileManager.desktop"),
+                       "[Desktop Entry]\nType=Application\nName=Default folder handler\nExec=" +
+                           program.toUtf8() + " %U\n");
+    };
+    const QString serviceFile = serviceStarts(self);
+    QVERIFY(!serviceFile.isEmpty());
+    const auto removeService = qScopeGuard([serviceFile] { QFile::remove(serviceFile); });
+    QVERIFY(!handlerStarts(self).isEmpty());
+    FakeFileManager manager;
+    QVERIFY(serviceBus().registerService(genericService));
+    QVERIFY(serviceBus().registerObject(QStringLiteral("/org/freedesktop/FileManager1"), &manager,
+                                       QDBusConnection::ExportAllSlots));
+    const QString log = scratch.filePath(QStringLiteral("folder.log"));
+    {
+      ActionLauncher launcher(nullptr, clientBus());
+      QVERIFY(launcher.showInFolder(filePath));
+      QTRY_COMPARE(manager.items.size(), 1);
+      QCOMPARE(QUrl(manager.items.first()).toLocalFile(), filePath);
+      QVERIFY(!QFileInfo::exists(log));
+    }
+
+    // The handler and the service file agree, but another program holds the
+    // name: it gets nothing, and the folder opens instead.
+    manager.items.clear();
+    const QString other = writeFile(QStringLiteral("test-folder-handler"), "#!/bin/sh\n");
+    QVERIFY(QFile::setPermissions(other, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    QVERIFY(!serviceStarts(other).isEmpty());
+    QVERIFY(!handlerStarts(other).isEmpty());
+    {
+      ActionLauncher launcher(nullptr, clientBus());
+      QVERIFY(launcher.showInFolder(filePath));
+      QTRY_VERIFY(QFileInfo::exists(log));
+      QVERIFY(manager.items.isEmpty());
+    }
+
+    // A service file for another program is left alone too.
+    QVERIFY(QFile::remove(log));
+    QVERIFY(!serviceStarts(self).isEmpty());
+    QVERIFY(!handlerStarts(other).isEmpty());
+    {
+      ActionLauncher launcher(nullptr, clientBus());
+      QVERIFY(launcher.showInFolder(filePath));
+      QTRY_VERIFY(QFileInfo::exists(log));
+      QVERIFY(manager.items.isEmpty());
+    }
+  }
   // Open file in the empty library: the portal's chooser, and what was
   // chosen handed on to be opened. Cancelling opens nothing.
   void fileChooserHandsOnTheChosenFiles() {

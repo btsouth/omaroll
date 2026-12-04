@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
   qputenv("XDG_CACHE_HOME", scratch.filePath(QStringLiteral("cache")).toUtf8());
   qputenv("XDG_DATA_HOME", scratch.filePath(QStringLiteral("data")).toUtf8());
   for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "XDG_DOWNLOAD_DIR",
-                           "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"}) {
+                           "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"}) {
     qputenv(name, empty.toUtf8());
   }
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,

@@ -856,6 +856,7 @@ private slots:
 
     // The same environment main.cpp builds for --demo and --render.
     const DemoLibrary::Layout layout = DemoLibrary::build();
+    QVERIFY(qputenv("OMASNAP_SCREENSHOT_DIR", layout.pictures.toUtf8()));
     QVERIFY(qputenv("OMARCHY_SCREENSHOT_DIR", layout.pictures.toUtf8()));
     QVERIFY(qputenv("OMARCHY_SCREENRECORD_DIR", layout.videos.toUtf8()));
     QVERIFY(qputenv("XDG_PICTURES_DIR", layout.pictures.toUtf8()));
@@ -6478,7 +6479,7 @@ private slots:
     QTRY_COMPARE(title(), QStringLiteral("Nothing matches \u201czzz_no_matching_photo_zz\u201d in this folder"));
     QVERIFY(!title().contains(QStringLiteral("No media")));
     // Behind a sheet the actions are off, so a sheet button over one cannot
-    // press it too (Restore last good backup sat over Set as default viewer).
+    // press it too (Restore last good backup once sat over an action here).
     QVERIFY(QMetaObject::invokeMethod(item("settingsSheet"), "open"));
     QTRY_VERIFY(named(QStringLiteral("emptyAction_clear-search")) &&
                 !named(QStringLiteral("emptyAction_clear-search"))->isEnabled());
@@ -6602,7 +6603,9 @@ private slots:
     const QStringList actions = first.value(QStringLiteral("actions")).toStringList();
     QVERIFY2(actions.contains(QStringLiteral("add-folder")), qPrintable(actions.join(u',')));
     QVERIFY(actions.contains(QStringLiteral("open-file")));
-    QVERIFY(actions.contains(QStringLiteral("set-default")));
+    // Omarchy's own viewer keeps opening files: the library never asks to
+    // take that over, even when Omaroll is not the default.
+    QVERIFY(!actions.contains(QStringLiteral("set-default")));
     // A demo window does not offer the demo.
     QVERIFY(!actions.contains(QStringLiteral("demo")));
   }
@@ -8300,8 +8303,15 @@ private slots:
     QTRY_VERIFY(menu->property("visible").toBool());
     // With no tags the hidden separator leaves no gap between the rows.
     if (m_settings->tagNames().isEmpty() && m_library->tagFilter().isEmpty()) {
-      QQuickItem* albumRow = item("albumMenuNewAlbum");
-      QQuickItem* tagRow = item("albumMenuNewTag");
+      // The menu's list makes its rows after it shows, so wait for both.
+      const auto row = [this](const char* name) {
+        return find(m_window->contentItem(), [name](QQuickItem* candidate) {
+          return candidate->objectName() == QLatin1String(name);
+        });
+      };
+      QTRY_VERIFY(row("albumMenuNewAlbum") && row("albumMenuNewTag"));
+      QQuickItem* albumRow = row("albumMenuNewAlbum");
+      QQuickItem* tagRow = row("albumMenuNewTag");
       QTRY_COMPARE(tagRow->mapToScene(QPointF()).y(),
                    albumRow->mapToScene(QPointF(0, albumRow->height())).y());
     }

@@ -37,7 +37,7 @@ def sample(binary, library, timeout, gpu=False, cache=None):
             env[name] = str(scratch / name)
         if cache is not None:
             env["XDG_CACHE_HOME"] = str(cache)
-        for name in ("XDG_PICTURES_DIR", "OMARCHY_SCREENSHOT_DIR", "XDG_VIDEOS_DIR",
+        for name in ("XDG_PICTURES_DIR", "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR", "XDG_VIDEOS_DIR",
                      "XDG_DOWNLOAD_DIR", "OMARCHY_SCREENRECORD_DIR"):
             env[name] = str(scratch / "empty")
         env.update(QT_QPA_PLATFORMTHEME="", QT_QUICK_BACKEND="rhi", QSG_RHI_BACKEND="opengl",

@@ -18,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QSignalBlocker>
 #include <QDir>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -48,6 +49,36 @@
 #include <memory>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+
+// The program a desktop entry's or D-Bus service's Exec line starts, as an
+// installed path, or empty.
+QString execProgram(const QString& exec) {
+  const QStringList words = QProcess::splitCommand(exec);
+  if (words.isEmpty()) return {};
+  const QString found = QDir::isAbsolutePath(words.first()) ? words.first()
+                                                            : QStandardPaths::findExecutable(words.first());
+  const QString canonical = QFileInfo(found).canonicalFilePath();
+  return canonical.isEmpty() ? QString() : canonical;
+}
+
+// The folder handler's program when the generic org.freedesktop.FileManager1
+// service starts that same program, as Folio's does; empty otherwise.
+QString genericFileManagerProgram(const QString& exec) {
+  const QString program = execProgram(exec);
+  if (program.isEmpty()) return {};
+  const QString file = QStandardPaths::locate(
+      QStandardPaths::GenericDataLocation, u"dbus-1/services/org.freedesktop.FileManager1.service"_s);
+  if (file.isEmpty()) return {};
+  QSettings service(file, QSettings::IniFormat);
+  service.beginGroup(u"D-BUS Service"_s);
+  const bool same = service.value(u"Name"_s).toString() == u"org.freedesktop.FileManager1"_s &&
+                    execProgram(service.value(u"Exec"_s).toString()) == program;
+  return same ? program : QString();
+}
+
+} // namespace
 
 ActionLauncher::ActionLauncher(QObject* parent, std::optional<QDBusConnection> bus)
     : QObject(parent), m_bus(bus ? *bus : QDBusConnection::sessionBus()) {
@@ -121,6 +152,7 @@ bool ActionLauncher::showInFolder(const QString& path) {
     const QString desktopId = QString::fromUtf8(query->readAllStandardOutput().left(512)).trimmed();
     query->deleteLater();
     QString service;
+    QString expectedOwner;
     if (success && desktopId.endsWith(u".desktop"_s) && !desktopId.contains(QLatin1Char('/'))) {
       const QString entry = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
                                                    u"applications/"_s + desktopId);
@@ -129,6 +161,12 @@ bool ActionLauncher::showInFolder(const QString& path) {
         desktop.beginGroup(u"Desktop Entry"_s);
         if (desktop.value(u"DBusActivatable"_s, false).toBool()) {
           service = desktopId.chopped(8);
+        } else if (const QString program = genericFileManagerProgram(desktop.value(u"Exec"_s).toString());
+                   !program.isEmpty()) {
+          // Omarchy's Folio is not D-Bus activatable under its own name, but
+          // it is the program the generic FileManager1 service starts.
+          service = u"org.freedesktop.FileManager1"_s;
+          expectedOwner = program;
         }
       }
     }
@@ -136,16 +174,46 @@ bool ActionLauncher::showInFolder(const QString& path) {
       runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
       return;
     }
-    QDBusMessage message = QDBusMessage::createMethodCall(
-        service, u"/org/freedesktop/FileManager1"_s,
-        u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
-    message.setArguments({QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)}, QString()});
-    auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, 2000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, folder](QDBusPendingCallWatcher* completed) {
-      const QDBusPendingReply<> reply = *completed;
+    // A call that has to start the file manager first gets longer, so a slow
+    // cold start doesn't open the folder in a second window as well.
+    const auto showItems = [this, service, folder, path](int timeout) {
+      QDBusMessage message = QDBusMessage::createMethodCall(
+          service, u"/org/freedesktop/FileManager1"_s,
+          u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
+      message.setArguments({QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)}, QString()});
+      auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, timeout), this);
+      connect(watcher, &QDBusPendingCallWatcher::finished, this,
+              [this, folder](QDBusPendingCallWatcher* completed) {
+        const QDBusPendingReply<> reply = *completed;
+        completed->deleteLater();
+        if (reply.isError()) runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
+      });
+    };
+    if (expectedOwner.isEmpty()) {
+      showItems(2000);
+      return;
+    }
+    // Another file manager may already hold the generic name. Only the
+    // folder handler's own program gets the request; with no owner yet, the
+    // bus starts the service file's program, which is the handler's.
+    QDBusMessage owner = QDBusMessage::createMethodCall(
+        u"org.freedesktop.DBus"_s, u"/org/freedesktop/DBus"_s, u"org.freedesktop.DBus"_s,
+        u"GetConnectionUnixProcessID"_s);
+    owner.setArguments({service});
+    auto* ownerWatcher = new QDBusPendingCallWatcher(m_bus.asyncCall(owner, 2000), this);
+    connect(ownerWatcher, &QDBusPendingCallWatcher::finished, this,
+            [this, folder, expectedOwner, showItems](QDBusPendingCallWatcher* completed) {
+      const QDBusPendingReply<uint> reply = *completed;
       completed->deleteLater();
-      if (reply.isError()) runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
+      if (reply.isError()) {
+        if (reply.error().name() == u"org.freedesktop.DBus.Error.NameHasNoOwner"_s) showItems(15000);
+        else runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
+        return;
+      }
+      const QString running =
+          QFileInfo(u"/proc/%1/exe"_s.arg(reply.value())).canonicalFilePath();
+      if (!running.isEmpty() && running == expectedOwner) showItems(2000);
+      else runDetached(u"xdg-open"_s, {folder}, u"xdg-utils"_s);
     });
   };
   connect(query, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
