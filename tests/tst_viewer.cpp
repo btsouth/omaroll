@@ -2357,10 +2357,13 @@ private slots:
                qPrintable(QStringLiteral("%1 < %2").arg(sort.width()).arg(sortWidth)));
       QVERIFY(sort.left() >= 0 && sort.right() <= m_window->width());
     }
-    QTest::keyClick(m_window, Qt::Key_Escape);
-    QTest::keyClick(m_window, Qt::Key_Escape);
-    QTest::keyClick(m_window, Qt::Key_Escape);
-    QTRY_VERIFY(!menu->property("visible").toBool());
+    // The resize may already have closed Sort: one Escape per level still
+    // open, each once the level before it has closed.
+    for (QObject* level : {sortMenu, viewMenu, menu}) {
+      if (!level->property("visible").toBool()) continue;
+      QTest::keyClick(m_window, Qt::Key_Escape);
+      QTRY_VERIFY(!level->property("visible").toBool());
+    }
     // Closed, the margin goes back to the window's own.
     QCOMPARE(sortMenu->property("rightMargin").toReal(), 8.0);
     m_window->resize(1280, 820);

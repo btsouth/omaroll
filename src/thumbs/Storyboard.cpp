@@ -744,6 +744,12 @@ void StoryboardJob::extract() {
     }
   }
 
+  // All of them at once, so one slow to exit does not hold up the rest.
+  for (Running& item : running) {
+    if (item.process->state() != QProcess::NotRunning) {
+      item.process->kill();
+    }
+  }
   for (Running& item : running) {
     stop(item);
   }
