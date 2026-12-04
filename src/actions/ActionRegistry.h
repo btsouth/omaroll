@@ -125,8 +125,12 @@ private:
                                     bool raw = false);
   [[nodiscard]] const Definition* find(const QString& id) const;
   [[nodiscard]] static QList<Definition> buildTable();
+  // Annotate and the full-size view pick between two tools. When the one
+  // picked has gone, say after an update swapped Tensaku for Omasnap, pick
+  // again rather than wait for a restart.
+  void refreshAlternatives() const;
 
   ActionLauncher* m_launcher = nullptr;
-  QList<Definition> m_definitions;
+  mutable QList<Definition> m_definitions;
   QSet<QString> m_probingOutputs;
 };

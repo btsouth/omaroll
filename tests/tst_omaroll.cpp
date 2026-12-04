@@ -12987,6 +12987,20 @@ private slots:
       QTRY_COMPARE(recorded(QStringLiteral("omaview")), "open\n" + source.toUtf8() + '\n');
       QCOMPARE(labelOf(registry, QStringLiteral("view"), source), QStringLiteral("Open in Media Viewer"));
     }
+    // A tool an update swaps while Omaroll runs is picked up without a
+    // restart: the registry chose Tensaku, then Omasnap replaced it.
+    QVERIFY(QFile::remove(dir.filePath(QStringLiteral("omasnap"))));
+    {
+      ActionLauncher launcher;
+      ActionRegistry registry(&launcher);
+      QVERIFY(registry.available(QStringLiteral("annotate")));
+      QVERIFY(install(QStringLiteral("omasnap")));
+      QVERIFY(QFile::remove(dir.filePath(QStringLiteral("tensaku"))));
+      QVERIFY(QFile::remove(dir.filePath(QStringLiteral("omasnap.args"))));
+      QVERIFY(registry.available(QStringLiteral("annotate")));
+      QVERIFY(registry.run(QStringLiteral("annotate"), source));
+      QTRY_COMPARE(recorded(QStringLiteral("omasnap")), "--file\n" + source.toUtf8() + '\n');
+    }
     // Without Omarchy's list (4.5, plain Arch), an installed Omaview still
     // wins over imv.
     QVERIFY(QFile::remove(dir.filePath(QStringLiteral("omarchy/default/applications/mimeapps.list"))));

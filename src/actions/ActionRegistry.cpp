@@ -511,7 +511,17 @@ bool ActionRegistry::applies(const Definition& definition, bool video, bool docu
   return false;
 }
 
+void ActionRegistry::refreshAlternatives() const {
+  for (Definition& definition : m_definitions) {
+    if (definition.id != u"annotate"_s && definition.id != u"view"_s) continue;
+    if (!QStandardPaths::findExecutable(definition.program).isEmpty()) continue;
+    // Assigned in place, so a pointer find() handed out stays valid.
+    definition = definition.id == u"annotate"_s ? annotateRow() : viewRow();
+  }
+}
+
 const ActionRegistry::Definition* ActionRegistry::find(const QString& id) const {
+  if (id == u"annotate"_s || id == u"view"_s) refreshAlternatives();
   for (const Definition& definition : m_definitions) {
     if (definition.id == id) {
       return &definition;
@@ -556,6 +566,7 @@ QVariantList ActionRegistry::actionsForKind(bool video, bool document,
   const bool raw = !path.isEmpty() && CameraRaw::isRawFile(path);
   QVariantList rows;
   const QString mime = path.isEmpty() ? QString() : QMimeDatabase().mimeTypeForFile(path).name();
+  refreshAlternatives();
   for (const Definition& definition : m_definitions) {
     if (!definition.visible || !applies(definition, video, document, raw)) {
       continue;
