@@ -3719,9 +3719,17 @@ private slots:
     QFile config(dir.filePath(QStringLiteral("config/omasnap/omasnap.conf")));
     QVERIFY(config.open(QIODevice::WriteOnly));
     config.write("[editor]\ndirectory = /not/this\n[output]\n# directory = /nor/this\nautosave = true\n"
-                 "directory = " + dir.filePath(QStringLiteral("Captures")).toUtf8() + "\n[colors]\n");
+                 "directory = " + dir.filePath(QStringLiteral("Captures")).toUtf8() + " ; a comment\n[colors]\n");
     config.close();
     QCOMPARE(CaptureLocations::screenshots(), dir.filePath(QStringLiteral("Captures")));
+    // Home itself is a real choice here, not a disabled XDG folder.
+    QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    config.write("[output]\ndirectory = ~\n");
+    config.close();
+    QCOMPARE(CaptureLocations::screenshots(), QDir::homePath());
+    QVERIFY(config.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    config.write("[output]\ndirectory = " + dir.filePath(QStringLiteral("Captures")).toUtf8() + "\n");
+    config.close();
 
     QVERIFY(qputenv("OMARCHY_SCREENSHOT_DIR", "/omarchy/shots"));
     QCOMPARE(CaptureLocations::screenshots(), QStringLiteral("/omarchy/shots"));

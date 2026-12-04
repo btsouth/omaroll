@@ -221,7 +221,11 @@ private slots:
   void aFolderHandlerThatOwnsTheGenericServiceSelectsTheFile() {
     // The fake service runs in this test process, so the handler and the
     // service file name this binary: the name's owner is then the handler.
-    const QString self = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
+    // Named through a link in the scratch folder, so a build path with
+    // spaces still reads as one word in Exec.
+    const QString self = scratch.filePath(QStringLiteral("this-test"));
+    QFile::remove(self);
+    QVERIFY(QFile::link(QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath(), self));
     QVERIFY(QDir().mkpath(scratch.filePath(QStringLiteral("dbus-1/services"))));
     const auto serviceStarts = [this](const QString& program) {
       return writeFile(QStringLiteral("dbus-1/services/org.freedesktop.FileManager1.service"),

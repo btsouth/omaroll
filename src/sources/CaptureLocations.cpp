@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
 
@@ -68,31 +69,23 @@ QString resolve(const QString& override, const QString& xdgKey, const QString& f
   return QDir::homePath() + QLatin1Char('/') + fallbackLeaf;
 }
 
-// [output] directory in Omasnap's config, with ~ and $HOME expanded. Lines
-// starting with # or ; are comments, as Omasnap reads them.
+// [output] directory in Omasnap's config, read with QSettings as Omasnap
+// reads it, so comments and quoting mean the same. ~ and $HOME expand, and a
+// relative path is under home. An explicit home folder is kept: unlike an XDG
+// user dir, it does not mean "disabled".
 QString omasnapDirectory() {
-  QFile file(configHome() + QStringLiteral("/omasnap/omasnap.conf"));
-  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
-  QTextStream stream(&file);
-  bool output = false;
-  while (!stream.atEnd()) {
-    const QString line = stream.readLine().trimmed();
-    if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || line.startsWith(QLatin1Char(';'))) continue;
-    if (line.startsWith(QLatin1Char('['))) {
-      output = line == QStringLiteral("[output]");
-      continue;
-    }
-    const qsizetype equals = line.indexOf(QLatin1Char('='));
-    if (!output || equals < 0 || line.left(equals).trimmed() != QStringLiteral("directory")) continue;
-    QString value = line.mid(equals + 1).trimmed();
-    if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"')))
-      value = value.mid(1, value.size() - 2);
-    if (value.isEmpty()) return {};
-    if (value == QStringLiteral("~") || value.startsWith(QStringLiteral("~/")))
-      value.replace(0, 1, QDir::homePath());
-    return normalizedUserDir(value);
+  const QString path = configHome() + QStringLiteral("/omasnap/omasnap.conf");
+  if (!QFileInfo(path).isFile()) return {};
+  QString value = QSettings(path, QSettings::IniFormat).value(QStringLiteral("output/directory")).toString().trimmed();
+  if (value.isEmpty()) return {};
+  if (value == QStringLiteral("~") || value.startsWith(QStringLiteral("~/"))) {
+    value.replace(0, 1, QDir::homePath());
+  } else if (value.startsWith(QStringLiteral("$HOME"))) {
+    value.replace(0, 5, QDir::homePath());
+  } else if (QDir::isRelativePath(value)) {
+    value = QDir::homePath() + QLatin1Char('/') + value;
   }
-  return {};
+  return QDir::cleanPath(value);
 }
 
 } // namespace

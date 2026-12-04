@@ -60,8 +60,9 @@ The image and video defaults, including whether slideshows include videos, can
 be changed in Settings.
 
 When `$OMARCHY_SCREENSHOT_EDITOR` is unset or set to `tensaku-edit`, Annotate
-opens the picture in Omasnap, which saves what you draw as a new PNG in
-`~/Pictures/Screenshots` and leaves the source unchanged. Where Omasnap is not
+opens the picture in Omasnap, which saves what you draw as a new PNG in its
+screenshot folder (`~/Pictures/Screenshots` unless you set another) and leaves
+the source unchanged. Where Omasnap is not
 installed and Tensaku is, Omaroll runs Tensaku with a new output path.
 
 **Open in Omaframe** is available for existing images in the library and quick
