@@ -300,7 +300,8 @@ Every viewer shortcut is listed in [Shortcuts](docs/shortcuts.md#viewer), and
 - **Media keys and players.** A playing video answers media keys and the
   shell's player controls, with a poster frame as its cover art.
 - **Present and finish.** Run a fullscreen slideshow, choose a screenshot
-  background for sharing, and follow your Omarchy palette and font as they change.
+  background for sharing, set a picture or video as the desktop background, and
+  follow your Omarchy palette, font and text size as they change.
 
 Settings, the gear in the library header, is grouped into Library,
 Viewer, Video, Search and text, Albums and backups, Integration and About, with
@@ -396,7 +397,8 @@ Documents: PDF. Thumbnails, previews, and page counts use Poppler locally.
 ## Theme and window rules
 
 Omaroll paints its own translucent chrome from your theme and draws every
-thumbnail fully opaque on top. Omaroll's rules keep its windows fully opaque
+thumbnail fully opaque on top. Its text follows `omarchy display text size`
+while it runs, and menus, bars and rows grow with larger text. Omaroll's rules keep its windows fully opaque
 when Omarchy's Glassy look fades every other window, which would wash out the
 pictures. They also float the viewer, centred, the way Omarchy floats its own
 viewer; the viewer then opens at most of the screen's size, and the library

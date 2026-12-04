@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- Text follows Omarchy's text size (`omarchy display text size`), live, as
+  Omarchy's own apps do. Menus, pills, bars and rows grow with larger text so
+  nothing is cut off.
+- Set as background is offered for videos Omarchy plays as a live background
+  (MP4, M4V, MOV, WebM, MKV and AVI), not only for pictures.
+
 ### Changed
 
 - PDFs are read in your document viewer (Papers on Omarchy) instead of inside
