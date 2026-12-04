@@ -33,7 +33,7 @@ Item {
     }
     // Under each picture, so the picture's own centre sits this much higher
     // than its cell's.
-    readonly property int factsHeight: 68
+    readonly property int factsHeight: Math.round(68 * Theme.controlScale)
 
     // A keep-one cleanup finished: what to report and its undo step, if any.
     signal finished(string message, int undoId)

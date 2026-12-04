@@ -76,6 +76,10 @@ FocusScope {
         suggestions.room = Math.max(0, suggestions.upward ? above : below)
     }
 
+    // A text size change moves the field and resizes the rows while the
+    // list is open: measure again then, not on the next keystroke.
+    onHeightChanged: if (suggestions.visible) Qt.callLater(root.placeSuggestions)
+
     function add(name) {
         if (root.paths.length === 0) return
         const typed = root.normalized(name)
@@ -231,6 +235,7 @@ FocusScope {
         // The space the list may take on its side of the field.
         property real room: 0
         readonly property int rowHeight: Math.round(28 * Theme.controlScale)
+        onRowHeightChanged: if (visible) Qt.callLater(root.placeSuggestions)
         visible: root.rows.length > 0 && input.activeFocus
         // The field keeps the keyboard; the list only shows and takes clicks.
         focus: false

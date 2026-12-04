@@ -164,7 +164,9 @@ Item {
                             anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, parent.width / 3)
                             text: peerRow.modelData.os
+                            elide: Text.ElideRight
                             font.family: Theme.fontFamily
                             font.pixelSize: Math.round(11 * Theme.textScale)
                             color: Theme.mutedText

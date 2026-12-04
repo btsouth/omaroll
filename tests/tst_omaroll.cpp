@@ -13555,10 +13555,13 @@ private slots:
     QVERIFY(registry.run(QStringLiteral("background"), imagePath));
     QCOMPARE(reported.size(), 1);
     QCOMPARE(reported.first().first().toString(), QStringLiteral("Set as current background"));
-    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(logPath), 1000);
-    QFile log(logPath);
-    QVERIFY(log.open(QIODevice::ReadOnly));
-    QCOMPARE(QString::fromUtf8(log.readAll()), imagePath + QLatin1Char('\n'));
+    // The stub creates the log before printf writes it, so read it afresh
+    // until it holds the line.
+    const auto logged = [&logPath] {
+      QFile log(logPath);
+      return log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll()) : QString();
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(logged(), imagePath + QLatin1Char('\n'), 1000);
 
     // A video Omarchy plays as a live background goes the same way, as it is.
     const QString videoPath = dir.filePath(QStringLiteral("clip 'one' #2.MP4"));
@@ -13569,10 +13572,7 @@ private slots:
     QVERIFY(QFile::remove(logPath));
     QVERIFY(registry.appliesToKind(QStringLiteral("background"), true, false, videoPath));
     QVERIFY(registry.run(QStringLiteral("background"), videoPath));
-    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(logPath), 1000);
-    QFile videoLog(logPath);
-    QVERIFY(videoLog.open(QIODevice::ReadOnly));
-    QCOMPARE(QString::fromUtf8(videoLog.readAll()), videoPath + QLatin1Char('\n'));
+    QTRY_COMPARE_WITH_TIMEOUT(logged(), videoPath + QLatin1Char('\n'), 1000);
     QCOMPARE(reported.size(), 2);
     QCOMPARE(reported.last().first().toString(), QStringLiteral("Set as current background"));
   }

@@ -403,7 +403,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: metadataRow.top
-            anchors.bottomMargin: root.noteText !== "" ? 24 : 2
+            anchors.bottomMargin: Math.round((root.noteText !== "" ? 24 : 2) * Theme.textScale)
             anchors.leftMargin: 8
             anchors.rightMargin: 8
             visible: Settings.showGridFilenames

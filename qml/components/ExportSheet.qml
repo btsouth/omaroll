@@ -121,7 +121,8 @@ Item {
                 color: Theme.mutedText
             }
 
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 8
                 Repeater {
                     model: root.formatValues.length
@@ -141,7 +142,8 @@ Item {
                 color: Theme.mutedText
             }
 
-            Row {
+            Flow {
+                width: parent.width
                 spacing: 8
                 Repeater {
                     model: root.resolutionValues.length

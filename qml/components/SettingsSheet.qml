@@ -314,76 +314,97 @@ Item {
             color: root.shade(Theme.foreground, 0.12)
         }
 
-        // The side index: one entry per section, the one in view marked.
-        Column {
-            id: sectionIndex
-            objectName: "settingsIndex"
+        // The side index: one entry per section, the one in view marked. It
+        // scrolls only when large text leaves the card too short for it.
+        Flickable {
+            id: indexScroller
             visible: card.wide
             anchors.top: headerRule.bottom
             anchors.topMargin: 14
+            anchors.bottom: footerRule.top
+            anchors.bottomMargin: 8
             x: 14
             width: Math.round(168 * Theme.controlScale)
-            spacing: 2
+            contentWidth: width
+            contentHeight: sectionIndex.height
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
 
-            Repeater {
-                model: root.sectionItems
+            Column {
+                id: sectionIndex
+                objectName: "settingsIndex"
+                width: indexScroller.width
+                spacing: 2
 
-                Item {
-                    id: indexEntry
-                    required property var modelData
-                    required property int index
-                    readonly property bool current: root.currentSection === index
-                    objectName: "settingsIndex_" + index
-                    width: sectionIndex.width
-                    height: Math.round(30 * Theme.controlScale)
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData.title
-                    Accessible.description: "Go to section"
-                    Accessible.onPressAction: root.showSection(index)
-                    Keys.onPressed: function (event) {
-                        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                                || event.key === Qt.Key_Space) {
-                            root.showSection(index)
-                            event.accepted = true
+                Repeater {
+                    model: root.sectionItems
+
+                    Item {
+                        id: indexEntry
+                        required property var modelData
+                        required property int index
+                        readonly property bool current: root.currentSection === index
+                        objectName: "settingsIndex_" + index
+                        onCurrentChanged: {
+                            if (!current || !indexScroller.interactive)
+                                return
+                            if (y < indexScroller.contentY)
+                                indexScroller.contentY = y
+                            else if (y + height > indexScroller.contentY + indexScroller.height)
+                                indexScroller.contentY = y + height - indexScroller.height
                         }
-                    }
+                        width: sectionIndex.width
+                        height: Math.round(30 * Theme.controlScale)
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.title
+                        Accessible.description: "Go to section"
+                        Accessible.onPressAction: root.showSection(index)
+                        Keys.onPressed: function (event) {
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                                    || event.key === Qt.Key_Space) {
+                                root.showSection(index)
+                                event.accepted = true
+                            }
+                        }
 
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 6) : 3
-                        color: indexEntry.current ? root.shade(Theme.accent, 0.18)
-                               : indexHover.hovered ? root.shade(Theme.foreground, 0.08) : "transparent"
-                        border.width: indexEntry.activeFocus ? 2 : 0
-                        border.color: Theme.accent
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.cornerRadius > 0 ? Math.min(Theme.cornerRadius, 6) : 3
+                            color: indexEntry.current ? root.shade(Theme.accent, 0.18)
+                                   : indexHover.hovered ? root.shade(Theme.foreground, 0.08) : "transparent"
+                            border.width: indexEntry.activeFocus ? 2 : 0
+                            border.color: Theme.accent
+                        }
+                        Rectangle {
+                            visible: indexEntry.current
+                            x: 0
+                            width: 3
+                            height: parent.height - 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            radius: 1
+                            color: Theme.accent
+                        }
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: indexEntry.modelData.title
+                            elide: Text.ElideRight
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.round(13 * Theme.textScale)
+                            font.weight: indexEntry.current ? Font.DemiBold : Font.Normal
+                            color: indexEntry.current ? Theme.brightForeground : Theme.foreground
+                        }
+                        HoverHandler {
+                            id: indexHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                        TapHandler { onTapped: root.showSection(indexEntry.index) }
                     }
-                    Rectangle {
-                        visible: indexEntry.current
-                        x: 0
-                        width: 3
-                        height: parent.height - 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        radius: 1
-                        color: Theme.accent
-                    }
-                    Text {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 12
-                        anchors.right: parent.right
-                        anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: indexEntry.modelData.title
-                        elide: Text.ElideRight
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Math.round(13 * Theme.textScale)
-                        font.weight: indexEntry.current ? Font.DemiBold : Font.Normal
-                        color: indexEntry.current ? Theme.brightForeground : Theme.foreground
-                    }
-                    HoverHandler {
-                        id: indexHover
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                    TapHandler { onTapped: root.showSection(indexEntry.index) }
                 }
             }
         }
@@ -392,7 +413,7 @@ Item {
             visible: card.wide
             anchors.top: headerRule.bottom
             anchors.bottom: footerRule.top
-            x: sectionIndex.x + sectionIndex.width + 13
+            x: indexScroller.x + indexScroller.width + 13
             width: 1
             color: root.shade(Theme.foreground, 0.12)
         }
@@ -405,7 +426,7 @@ Item {
             anchors.top: headerRule.bottom
             anchors.bottom: footerRule.top
             anchors.left: parent.left
-            anchors.leftMargin: card.wide ? sectionIndex.x + sectionIndex.width + 28 : 22
+            anchors.leftMargin: card.wide ? indexScroller.x + indexScroller.width + 28 : 22
             anchors.right: parent.right
             anchors.rightMargin: 10
             contentHeight: column.implicitHeight + 36

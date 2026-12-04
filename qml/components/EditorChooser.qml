@@ -314,14 +314,19 @@ Popup {
                 color: Theme.mutedText
             }
 
-            Row {
+            // One row where it fits. At large text in a narrow window, Always
+            // ask takes its own line and the buttons stay right-aligned below.
+            Flow {
+                id: chooserFooter
                 width: parent.width
                 spacing: 8
+                readonly property bool stacked: alwaysAsk.width + cancelButton.width
+                                                + openButton.width + spacing * 2 > width
 
                 Item {
                     id: alwaysAsk
                     width: Math.round(168 * Theme.controlScale)
-                    height: Math.round(24 * Theme.controlScale)
+                    height: Math.round(26 * Theme.controlScale)
 
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
@@ -371,15 +376,15 @@ Popup {
                 }
 
                 Item {
-                    width: Math.max(0, parent.width - alwaysAsk.width
-                                    - cancelButton.width - openButton.width - parent.spacing * 3)
+                    width: Math.max(0, Math.floor(parent.width
+                                    - (chooserFooter.stacked ? 0 : alwaysAsk.width + parent.spacing)
+                                    - cancelButton.width - openButton.width - parent.spacing * 2))
                     height: 1
                 }
 
                 PillButton {
                     id: cancelButton
                     objectName: "editorChooserCancel"
-                    anchors.verticalCenter: parent.verticalCenter
                     label: "Cancel"
                     onClicked: root.close()
                 }
@@ -387,7 +392,6 @@ Popup {
                 PillButton {
                     id: openButton
                     objectName: "editorChooserOpen"
-                    anchors.verticalCenter: parent.verticalCenter
                     label: "Open"
                     active: true
                     enabled: root.selectedId !== ""

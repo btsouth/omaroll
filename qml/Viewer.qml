@@ -2379,11 +2379,22 @@ ApplicationWindow {
                     Accessible.name: text
                 }
                 Item { width: 1; height: 2 }
-                // Side by side where they fit, stacked in a narrow window.
+                // Side by side where they fit, stacked in a narrow window or
+                // at large text.
                 Grid {
                     id: errorActions
                     anchors.horizontalCenter: parent.horizontalCenter
-                    columns: errorColumn.width >= 400 ? 4 : 1
+                    readonly property real oneRowWidth: {
+                        let width = 0
+                        let shown = 0
+                        for (let i = 0; i < children.length; ++i) {
+                            if (!children[i].visible) continue
+                            width += children[i].implicitWidth
+                            ++shown
+                        }
+                        return width + Math.max(0, shown - 1) * columnSpacing
+                    }
+                    columns: oneRowWidth <= errorColumn.width ? 4 : 1
                     columnSpacing: 8
                     rowSpacing: 8
                     // Nothing is left to act on once the file has gone.

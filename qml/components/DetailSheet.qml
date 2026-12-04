@@ -2645,7 +2645,7 @@ Item {
             // As tall as its rows where the window has room; it scrolls only
             // when it has to.
             height: Math.max(140, Math.min(actions.contentHeight + 12,
-                                           panel.height - (root.headerShown ? 62 : 20)))
+                                           panel.height - (root.headerShown ? previewHeader.height + 16 : 20)))
             radius: Theme.cornerRadius > 0 ? Theme.cornerRadius : 4
             color: root.shade(Theme.background, 0.98)
             border.width: 1
