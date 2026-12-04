@@ -2,8 +2,8 @@
 
 ## Latest release
 
-[Omaroll 1.20.1](https://github.com/btsouth/omaroll/releases/tag/v1.20.1), dated
-29 November 2026. See the [changelog](../CHANGELOG.md#1201) for what it includes.
+[Omaroll 1.21.0](https://github.com/btsouth/omaroll/releases/tag/v1.21.0), dated
+3 December 2026. See the [changelog](../CHANGELOG.md#1210) for what it includes.
 
 The release provides x86_64 and aarch64 Arch packages, a source archive and
 PKGBUILD, with checksums and signed build provenance. Installation and

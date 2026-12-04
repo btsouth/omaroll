@@ -57,6 +57,19 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.21.0" date="2026-12-03">
+      <description>
+        <p>Omaroll becomes the library beside Omarchy's own apps.</p>
+        <ul>
+          <li>PDFs open in the document viewer; the library still lists, previews and searches them</li>
+          <li>Omarchy's own viewer keeps opening files you double-click; Omaroll no longer asks to be the default</li>
+          <li>Annotate uses Omasnap, and View full size uses Omarchy's Media Viewer where installed</li>
+          <li>Text follows Omarchy's text size, live</li>
+          <li>Set as background works for videos Omarchy plays as a live background</li>
+          <li>Screenshots are found where Omasnap saves them, and Show in file manager selects the file in Folio</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.20.1" date="2026-11-29">
       <description>
         <p>Security, reliability and keyboard fixes.</p>
