@@ -141,6 +141,9 @@ Item {
                     Text {
                         id: extension
                         anchors.verticalCenter: parent.verticalCenter
+                        // A long suffix at large text leaves the name half the field.
+                        width: Math.min(implicitWidth, parent.width / 2)
+                        elide: Text.ElideLeft
                         text: root.suffix
                         font.family: Theme.fontFamily
                         font.pixelSize: Math.round(12 * Theme.textScale)
