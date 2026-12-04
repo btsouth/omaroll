@@ -88,6 +88,7 @@
 #include <QQmlProperty>
 #include <QSGRendererInterface>
 #include <QPointer>
+#include <QFont>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QElapsedTimer>
@@ -5008,6 +5009,104 @@ private slots:
 
   // The preview has the quick viewer's icon toolbar, and each of its buttons
   // does what its name says.
+  // `omarchy display text size` takes effect while the window is open, and
+  // the rows and bars that hold text grow with it rather than clip it.
+  void interfaceTextFollowsOmarchyTextSize() {
+    const QString userShell = m_scratch.filePath(QStringLiteral("config/omarchy/shell.toml"));
+    QVERIFY(QDir().mkpath(QFileInfo(userShell).path()));
+    QVERIFY(!QFileInfo::exists(userShell));
+    const auto setTextSize = [&](int size) {
+      QFile file(userShell);
+      QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+      file.write(QByteArrayLiteral("[font]\nbase-size = ") + QByteArray::number(size) + '\n');
+      file.close();
+      m_theme->reload();
+      QCOMPARE(m_theme->textSize(), size);
+    };
+    const auto restore = qScopeGuard([&] {
+      QMetaObject::invokeMethod(m_window, "dismissTopLayer");
+      QFile::remove(userShell);
+      m_theme->reload();
+    });
+    const auto pixelSize = [](QQuickItem* text) { return text->property("font").value<QFont>().pixelSize(); };
+    const auto textIn = [](QQuickItem* within, const QString& text) {
+      return find(within, [&text](QQuickItem* candidate) {
+        return candidate->inherits("QQuickText") && candidate->property("text").toString() == text;
+      });
+    };
+    QCOMPARE(m_theme->textSize(), 12);
+
+    QQuickItem* status = item(QStringLiteral("libraryStatus"));
+    QQuickItem* folders = item(QStringLiteral("folderSidebarToggle"));
+    QQuickItem* foldersLabel = textIn(folders, QStringLiteral("Folders"));
+    QVERIFY(foldersLabel);
+    QCOMPARE(pixelSize(status), 13);
+    QCOMPARE(pixelSize(foldersLabel), 12);
+    const qreal pillHeight = folders->implicitHeight();
+
+    setTextSize(20);
+    QCOMPARE(pixelSize(status), 22);
+    QCOMPARE(pixelSize(foldersLabel), 20);
+    QVERIFY(folders->implicitHeight() > pillHeight);
+    QVERIFY2(folders->implicitHeight() >= foldersLabel->implicitHeight() + 4,
+             qPrintable(QStringLiteral("pill %1, text %2").arg(folders->implicitHeight())
+                            .arg(foldersLabel->implicitHeight())));
+    QQuickItem* header = item(QStringLiteral("headerSearchSlot"))->parentItem();
+    QVERIFY(header->height() >= status->implicitHeight());
+
+    // A menu row holds its label.
+    QTRY_VERIFY(m_library->rowCount() > 0);
+    QVERIFY(QMetaObject::invokeMethod(m_window, "openContextMenu", Q_ARG(QVariant, 0),
+                                      Q_ARG(QVariant, 100), Q_ARG(QVariant, 100)));
+    QQuickItem* rename = nullptr;
+    QTRY_VERIFY((rename = find(m_window->contentItem(), [](QQuickItem* candidate) {
+                   return candidate->objectName() == QStringLiteral("contextAction_rename")
+                          && candidate->isVisible();
+                 })) != nullptr);
+    QQuickItem* renameLabel = textIn(rename, QStringLiteral("Rename"));
+    QVERIFY(renameLabel);
+    QCOMPARE(pixelSize(renameLabel), 20);
+    QVERIFY2(rename->height() >= renameLabel->implicitHeight() + 8,
+             qPrintable(QStringLiteral("row %1, text %2").arg(rename->height())
+                            .arg(renameLabel->implicitHeight())));
+    QMetaObject::invokeMethod(m_window, "dismissTopLayer");
+
+    // The picture's toolbar holds its words and its zoom level.
+    int imageRow = -1;
+    for (int row = 0; row < m_library->rowCount(); ++row) {
+      if (!m_library->isVideoAt(row) && !m_library->isDocumentAt(row)) {
+        imageRow = row;
+        break;
+      }
+    }
+    QVERIFY(imageRow >= 0);
+    openDetail(imageRow);
+    QQuickItem* detail = item(QStringLiteral("detail"));
+    QTRY_VERIFY(detail->property("stillReady").toBool());
+    QQuickItem* bar = item(QStringLiteral("previewToolbar"));
+    QTRY_VERIFY(bar->isVisible());
+    QQuickItem* fit = item(QStringLiteral("previewFitToggle"));
+    QQuickItem* fitLabel = textIn(fit, fit->property("label").toString());
+    QVERIFY(fitLabel);
+    QCOMPARE(pixelSize(fitLabel), 20);
+    QVERIFY(fit->height() >= fitLabel->implicitHeight());
+    QVERIFY(bar->height() >= fit->height());
+    QQuickItem* level = item(QStringLiteral("previewZoomLevel"));
+    QTRY_VERIFY(!level->property("text").toString().isEmpty());
+    QVERIFY2(level->width() >= level->implicitWidth(),
+             qPrintable(QStringLiteral("level %1, text %2").arg(level->width()).arg(level->implicitWidth())));
+    QVERIFY(bar->height() >= level->implicitHeight());
+
+
+    // Back to the default, live again.
+    QFile::remove(userShell);
+    m_theme->reload();
+    QCOMPARE(m_theme->textSize(), 12);
+    QCOMPARE(pixelSize(fitLabel), 12);
+    QCOMPARE(pixelSize(status), 13);
+    QCOMPARE(folders->implicitHeight(), pillHeight);
+  }
+
   void previewToolbarDrivesThePicture() {
     int imageRow = -1;
     for (int row = 0; row < m_library->rowCount(); ++row) {
