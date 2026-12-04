@@ -2314,8 +2314,12 @@ private slots:
       // The rows' chevrons point the way their submenus went.
       QCOMPARE(item(QStringLiteral("viewerMenu_group-viewArrow"))->property("pointsLeft").toBool(), leftward);
       QCOMPARE(item(QStringLiteral("viewerMenu_group-sortArrow"))->property("pointsLeft").toBool(), leftward);
+      // Escape closes one level at a time, so each waits for the one before
+      // it to close and hand the keyboard back.
       QTest::keyClick(m_window, Qt::Key_Escape);
+      QTRY_VERIFY(!sortMenu->property("visible").toBool());
       QTest::keyClick(m_window, Qt::Key_Escape);
+      QTRY_VERIFY(!viewMenu->property("visible").toBool());
       QTest::keyClick(m_window, Qt::Key_Escape);
       QTRY_VERIFY(!menu->property("visible").toBool());
     };
