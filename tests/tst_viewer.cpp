@@ -2314,14 +2314,13 @@ private slots:
       // The rows' chevrons point the way their submenus went.
       QCOMPARE(item(QStringLiteral("viewerMenu_group-viewArrow"))->property("pointsLeft").toBool(), leftward);
       QCOMPARE(item(QStringLiteral("viewerMenu_group-sortArrow"))->property("pointsLeft").toBool(), leftward);
-      // Escape closes one level at a time, so each waits for the one before
-      // it to close and hand the keyboard back.
-      QTest::keyClick(m_window, Qt::Key_Escape);
-      QTRY_VERIFY(!sortMenu->property("visible").toBool());
-      QTest::keyClick(m_window, Qt::Key_Escape);
-      QTRY_VERIFY(!viewMenu->property("visible").toBool());
-      QTest::keyClick(m_window, Qt::Key_Escape);
-      QTRY_VERIFY(!menu->property("visible").toBool());
+      // Escape closes the level that has the keyboard. Each closed level
+      // hands it back to the one below, so wait for that before the next.
+      for (QObject* level : {sortMenu, viewMenu, menu}) {
+        QTRY_VERIFY(level->property("activeFocus").toBool());
+        QTest::keyClick(m_window, Qt::Key_Escape);
+        QTRY_VERIFY(!level->property("visible").toBool());
+      }
     };
 
     // From the toolbar's More button, at the top right.
