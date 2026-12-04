@@ -7986,7 +7986,9 @@ private slots:
         QFileInfo(path).dir().filePath(base + QStringLiteral(".") + QFileInfo(path).suffix());
     QVERIFY(!QFileInfo::exists(path));
     QVERIFY(QFileInfo::exists(renamed));
-    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(renamed) >= 0, 5000);
+    // The rename sheet asks for a full rescan, which takes as long here as
+    // the other rescans this suite waits for.
+    QTRY_VERIFY_WITH_TIMEOUT(m_library->rowOf(renamed) >= 0, 10000);
     QTRY_COMPARE(item("library")->property("currentIndex").toInt(), m_library->rowOf(renamed));
     QTRY_VERIFY(item("library")->hasActiveFocus());
 

@@ -463,6 +463,8 @@ QHash<QString, std::shared_ptr<const StoryboardFrames>> g_registry;
 // misses it is tried again the next time the video opens.
 std::atomic_int g_frameTimeoutMs{8000};
 constexpr int kPollMs = 20;
+// How long a killed decoder may take to exit, as long as ~QProcess allows.
+constexpr int kKillWaitMs = 30000;
 // The first few samples all failing means there is no usable video.
 constexpr int kGiveUpAttempts = 3;
 
@@ -656,10 +658,14 @@ void StoryboardJob::extract() {
   bool changed = false;
   const int frameTimeoutMs = g_frameTimeoutMs.load();
 
+  // SIGKILL cannot be refused, but the decoder runs at the lowest CPU
+  // priority, so on a busy machine it can take a while to be scheduled and
+  // finish exiting. Wait for it here rather than leave ~QProcess to warn and
+  // then wait just as long.
   const auto stop = [](Running& item) {
     if (item.process->state() != QProcess::NotRunning) {
       item.process->kill();
-      item.process->waitForFinished(1000);
+      item.process->waitForFinished(kKillWaitMs);
     }
     g_running.fetch_sub(1);
   };
@@ -738,6 +744,12 @@ void StoryboardJob::extract() {
     }
   }
 
+  // All of them at once, so one slow to exit does not hold up the rest.
+  for (Running& item : running) {
+    if (item.process->state() != QProcess::NotRunning) {
+      item.process->kill();
+    }
+  }
   for (Running& item : running) {
     stop(item);
   }

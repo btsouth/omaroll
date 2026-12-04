@@ -2314,10 +2314,13 @@ private slots:
       // The rows' chevrons point the way their submenus went.
       QCOMPARE(item(QStringLiteral("viewerMenu_group-viewArrow"))->property("pointsLeft").toBool(), leftward);
       QCOMPARE(item(QStringLiteral("viewerMenu_group-sortArrow"))->property("pointsLeft").toBool(), leftward);
-      QTest::keyClick(m_window, Qt::Key_Escape);
-      QTest::keyClick(m_window, Qt::Key_Escape);
-      QTest::keyClick(m_window, Qt::Key_Escape);
-      QTRY_VERIFY(!menu->property("visible").toBool());
+      // Escape closes the level that has the keyboard. Each closed level
+      // hands it back to the one below, so wait for that before the next.
+      for (QObject* level : {sortMenu, viewMenu, menu}) {
+        QTRY_VERIFY(level->property("activeFocus").toBool());
+        QTest::keyClick(m_window, Qt::Key_Escape);
+        QTRY_VERIFY(!level->property("visible").toBool());
+      }
     };
 
     // From the toolbar's More button, at the top right.
@@ -2353,9 +2356,11 @@ private slots:
                qPrintable(QStringLiteral("%1 < %2").arg(sort.width()).arg(sortWidth)));
       QVERIFY(sort.left() >= 0 && sort.right() <= m_window->width());
     }
-    QTest::keyClick(m_window, Qt::Key_Escape);
-    QTest::keyClick(m_window, Qt::Key_Escape);
-    QTest::keyClick(m_window, Qt::Key_Escape);
+    // Escape is covered above. After a resize the open menus are placed
+    // again, so close the whole tree directly rather than chase the focus.
+    QVERIFY(QMetaObject::invokeMethod(menu, "dismiss"));
+    QTRY_VERIFY(!sortMenu->property("visible").toBool());
+    QTRY_VERIFY(!viewMenu->property("visible").toBool());
     QTRY_VERIFY(!menu->property("visible").toBool());
     // Closed, the margin goes back to the window's own.
     QCOMPARE(sortMenu->property("rightMargin").toReal(), 8.0);
