@@ -2394,7 +2394,9 @@ ApplicationWindow {
                         }
                         return width + Math.max(0, shown - 1) * columnSpacing
                     }
-                    columns: oneRowWidth <= errorColumn.width ? 4 : 1
+                    // The row may reach past the text column, as it always
+                    // has, but not past the stage.
+                    columns: oneRowWidth <= stage.width - 48 ? 4 : 1
                     columnSpacing: 8
                     rowSpacing: 8
                     // Nothing is left to act on once the file has gone.

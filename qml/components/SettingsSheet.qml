@@ -346,14 +346,16 @@ Item {
                         required property int index
                         readonly property bool current: root.currentSection === index
                         objectName: "settingsIndex_" + index
-                        onCurrentChanged: {
-                            if (!current || !indexScroller.interactive)
-                                return
+                        // Scrolled into view when it becomes the section shown
+                        // or takes the keyboard; contentY is clamped anyway.
+                        function reveal() {
                             if (y < indexScroller.contentY)
                                 indexScroller.contentY = y
                             else if (y + height > indexScroller.contentY + indexScroller.height)
                                 indexScroller.contentY = y + height - indexScroller.height
                         }
+                        onCurrentChanged: if (current) reveal()
+                        onActiveFocusChanged: if (activeFocus) reveal()
                         width: sectionIndex.width
                         height: Math.round(30 * Theme.controlScale)
                         activeFocusOnTab: true

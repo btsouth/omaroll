@@ -76,8 +76,8 @@ FocusScope {
         suggestions.room = Math.max(0, suggestions.upward ? above : below)
     }
 
-    // A text size change moves the field and resizes the rows while the
-    // list is open: measure again then, not on the next keystroke.
+    // A text size change resizes the field and the rows while the list is
+    // open: measure again then, not on the next keystroke.
     onHeightChanged: if (suggestions.visible) Qt.callLater(root.placeSuggestions)
 
     function add(name) {

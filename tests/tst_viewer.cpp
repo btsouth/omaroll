@@ -5292,13 +5292,16 @@ private slots:
       player->setVideoOutput(nullptr);
       const auto restoreOutput = qScopeGuard([&] { player->setVideoOutput(originalOutput); });
       // The cleared notice fades out over the picture, so a fixed pause can
-      // catch it halfway. Take each capture once two in a row agree.
+      // catch it halfway. Give the change a moment to land, then take the
+      // capture once three in a row agree.
       const auto settled = [&] {
+        QTest::qWait(100);
         QImage last = capture();
-        for (int attempt = 0; attempt < 60; ++attempt) {
+        int same = 1;
+        for (int attempt = 0; attempt < 60 && same < 3; ++attempt) {
           QTest::qWait(50);
           QImage next = capture();
-          if (next == last) return next;
+          same = next == last ? same + 1 : 1;
           last = std::move(next);
         }
         return last;
