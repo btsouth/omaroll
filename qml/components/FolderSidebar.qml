@@ -9,7 +9,8 @@ FocusScope {
     // A folder row; taller for larger text.
     readonly property int rowHeight: Math.round(34 * Theme.controlScale)
     // TableView keeps the row heights it measured until told to lay out again.
-    onRowHeightChanged: tree.forceLayout()
+    // Deferred: laying out inside the change re-enters the gutter's binding.
+    onRowHeightChanged: Qt.callLater(tree.forceLayout)
     readonly property bool menuOpen: folderMenu.visible || collections.menuOpen
     readonly property bool foldersOpen: Settings.sidebarSections.indexOf("folders") >= 0
     property var expandedPathsBeforeReset: []
