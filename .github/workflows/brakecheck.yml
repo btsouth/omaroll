@@ -1,0 +1,47 @@
+name: Brakecheck
+
+# Diff mutation testing (https://github.com/btsouth/brakecheck). It mutates
+# changed TypeScript, JavaScript, Python, Go and Rust, and audits changed tests
+# in those languages for skips, missing assertions and tampering. It does not
+# read C++ or QML, so here it audits the Python under tests/ and has nothing to
+# mutate until the repository gains code in one of those languages.
+on:
+  pull_request:
+    # edited covers a pull request retargeted to main; a title or body edit
+    # reruns the check too.
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
+
+concurrency:
+  group: brakecheck-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  brakecheck:
+    name: brakecheck
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The diff range runs from the merge base with main.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: btsouth/brakecheck@65a6aab0a50f288d79194758df7b59c64f89ce4f # v0.9.2
+        with:
+          # Download the v0.9.2 release binary; a SHA ref alone builds from source.
+          version: v0.9.2
+          fail-on-hollow: true
+          comment: false
+          annotations: true
+      - name: Save the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: brakecheck-report
+          path: brakecheck-report.md
+          if-no-files-found: ignore
+          retention-days: 7
