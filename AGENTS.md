@@ -9,9 +9,15 @@ PLAN.md is a historical design record, not the current work queue.
 ```sh
 cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/release -j4
-bash tests/run-isolated.sh build/release
-bash tests/run-isolated.sh build/release bash tests/run-opengl.sh build/release
+# tests for what you changed
+bash tests/run-isolated.sh build/release ctest --test-dir build/release -R <name> --output-on-failure
 ```
+
+The `build-and-test` job in `.github/workflows/ci.yml` runs the full `ctest` suite
+and `tests/run-opengl.sh` on every pull request. Run them locally
+(`bash tests/run-isolated.sh build/release`, then
+`bash tests/run-isolated.sh build/release bash tests/run-opengl.sh build/release`)
+when CI can't, or when chasing a CI failure.
 
 Local checks require `bubblewrap`. Keep media tests, benchmarks and renders in
 this sandbox. Blocking PulseAudio alone does not block native PipeWire.
@@ -28,17 +34,10 @@ bash tests/run-isolated.sh build/release build/release/omaroll \
 Use the OpenGL runner to verify video pixels. Do not drive the active desktop
 for automated checks. Explicit physical desktop acceptance is a separate gate.
 
-## Collaboration and publishing
+## Identity
 
-- GitHub owner/account is `btsouth`, not `bts-cssi`. Use the personal account wrapper from the active global instructions.
 - Preserve the app ID `io.github.tsouth89.omaroll`. The account rename did not
   change desktop, AppStream or compositor identifiers.
-- Routine commits, branch pushes and PRs within requested implementation are
-  authorized. Reuse existing merge/release authorization; opening a PR alone
-  does not authorize a release. Use drafts only while code or public copy is unfinished.
-- Inspect the exact PR title/body before posting and verify the live description,
-  branch, diff and checks afterward. Public writing stays short and human.
-- Access Linear through Toolport. The roadmap and remaining gates are in STATUS.md.
 
 ## Implementation rules
 
@@ -52,5 +51,5 @@ for automated checks. Explicit physical desktop acceptance is a separate gate.
   alpha, corner radius and font come from the existing theme integration.
 - Thumbnails account for device pixel ratio. Test light/dark themes and narrow
   windows when changing layout; keep expensive work off the GUI thread.
-- Do not claim headless frame submission proves physical audio or Wayland
-  presentation. Recheck current release, PR state and CI before publication.
+- Headless frame submission does not prove physical audio or Wayland
+  presentation.
