@@ -342,6 +342,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (!found.xmp.isEmpty()) check(EmbeddedMetadata::parseXmp(found.xmp));
     if (!found.iptc.isEmpty()) check(EmbeddedMetadata::parseIptc(found.iptc));
   }
+  const EmbeddedMetadata::ImageHeader imageHeader = EmbeddedMetadata::parseImageHeader(bytes, true);
+  check(imageHeader.embedded);
+  (void)EmbeddedMetadata::parseVideoDetails(bytes);
 #else
   const QString path = env.dir.filePath(QStringLiteral("input.raw"));
   QFile file(path);

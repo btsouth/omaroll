@@ -11672,10 +11672,10 @@ private slots:
 
     QImage image(16, 12, QImage::Format_RGB32);
     image.fill(Qt::white);
-    const QString photo = dir.filePath(QStringLiteral("phone photo #1.jpg"));
+    const QString photo = dir.filePath(QStringLiteral("phone photo #1.png"));
     const QString capture = dir.filePath(QStringLiteral("screenshot-2026-08-31_10-00-00.png"));
     const QString undated = dir.filePath(QStringLiteral("undated.png"));
-    QVERIFY(image.save(photo, "JPG"));
+    QVERIFY(image.save(photo, "PNG"));
     QVERIFY(image.save(capture, "PNG"));
     QVERIFY(image.save(undated, "PNG"));
     const QString video = dir.filePath(QStringLiteral("family clip.mp4"));
@@ -18842,6 +18842,211 @@ private slots:
     QCOMPARE(duplicates.duplicateCount(), 2);
     // Only the two files with a matching 64 KiB prefix needed a full SHA-256 pass.
     QCOMPARE(duplicates.lastHashed(), 2);
+  }
+
+  void inProcessMetadataReadsJpegWebpTiffMp4AndMkvWithoutSubprocesses() {
+    // Build a minimal little-endian TIFF containing IFD0 (Make, Model, ExifIFD)
+    // and Exif IFD (DateTimeOriginal, LensModel).
+    const auto makeTiffExif = []() -> QByteArray {
+      QByteArray out;
+      const auto pushU16 = [&out](quint16 v) {
+        out.append(char(v & 0xFF));
+        out.append(char((v >> 8) & 0xFF));
+      };
+      const auto pushU32 = [&out](quint32 v) {
+        out.append(char(v & 0xFF));
+        out.append(char((v >> 8) & 0xFF));
+        out.append(char((v >> 16) & 0xFF));
+        out.append(char((v >> 24) & 0xFF));
+      };
+      const QByteArray make("Fujifilm\0", 9);
+      const QByteArray model("X-T5\0", 5);
+      const QByteArray dt("2024:07:15 14:30:05\0", 20);
+      const QByteArray lens("XF 23mm f/2\0", 12);
+      // Header (8) + IFD0 (2 + 3*12 + 4 = 42 -> offset 50) + ExifIFD (2 + 2*12 + 4 = 30 -> offset 80)
+      const quint32 exifIfdOff = 50;
+      const quint32 makeOff = 80;
+      const quint32 modelOff = makeOff + quint32(make.size());
+      const quint32 dtOff = modelOff + quint32(model.size());
+      const quint32 lensOff = dtOff + quint32(dt.size());
+
+      out.append("II", 2);
+      pushU16(42);
+      pushU32(8);
+      // IFD0: 3 entries
+      pushU16(3);
+      pushU16(0x010F); pushU16(2); pushU32(quint32(make.size())); pushU32(makeOff);
+      pushU16(0x0110); pushU16(2); pushU32(quint32(model.size())); pushU32(modelOff);
+      pushU16(0x8769); pushU16(4); pushU32(1); pushU32(exifIfdOff);
+      pushU32(0);
+      // Exif IFD: 2 entries
+      pushU16(2);
+      pushU16(0x9003); pushU16(2); pushU32(quint32(dt.size())); pushU32(dtOff);
+      pushU16(0xA434); pushU16(2); pushU32(quint32(lens.size())); pushU32(lensOff);
+      pushU32(0);
+      out.append(make);
+      out.append(model);
+      out.append(dt);
+      out.append(lens);
+      return out;
+    };
+
+    const QByteArray tiff = makeTiffExif();
+
+    // Minimal JPEG with APP1 Exif + EOI
+    QByteArray jpeg = QByteArrayLiteral("\xFF\xD8\xFF\xE1");
+    const QByteArray exifPayload = QByteArrayLiteral("Exif\0\0") + tiff;
+    const quint16 app1Len = quint16(exifPayload.size() + 2);
+    jpeg.append(char((app1Len >> 8) & 0xFF));
+    jpeg.append(char(app1Len & 0xFF));
+    jpeg.append(exifPayload);
+    jpeg.append(QByteArrayLiteral("\xFF\xD9"));
+
+    // Minimal WebP with EXIF chunk
+    QByteArray webp = QByteArrayLiteral("RIFF");
+    const quint32 riffPayload = quint32(4 + 8 + tiff.size() + (tiff.size() & 1));
+    webp.append(char(riffPayload & 0xFF));
+    webp.append(char((riffPayload >> 8) & 0xFF));
+    webp.append(char((riffPayload >> 16) & 0xFF));
+    webp.append(char((riffPayload >> 24) & 0xFF));
+    webp.append("WEBPEXIF");
+    const quint32 exifLen = quint32(tiff.size());
+    webp.append(char(exifLen & 0xFF));
+    webp.append(char((exifLen >> 8) & 0xFF));
+    webp.append(char((exifLen >> 16) & 0xFF));
+    webp.append(char((exifLen >> 24) & 0xFF));
+    webp.append(tiff);
+    if (tiff.size() & 1) webp.append('\0');
+
+    // Minimal MP4 with ftyp + moov(mvhd + meta(keys+ilst))
+    const auto box = [](const char type[4], const QByteArray& payload) {
+      QByteArray b;
+      const quint32 size = quint32(8 + payload.size());
+      b.append(char((size >> 24) & 0xFF));
+      b.append(char((size >> 16) & 0xFF));
+      b.append(char((size >> 8) & 0xFF));
+      b.append(char(size & 0xFF));
+      b.append(type, 4);
+      b.append(payload);
+      return b;
+    };
+    const auto keyEntry = [](const QByteArray& name) {
+      QByteArray k;
+      const quint32 size = quint32(8 + name.size());
+      k.append(char((size >> 24) & 0xFF));
+      k.append(char((size >> 16) & 0xFF));
+      k.append(char((size >> 8) & 0xFF));
+      k.append(char(size & 0xFF));
+      k.append("mdta", 4);
+      k.append(name);
+      return k;
+    };
+    const auto ilstEntry = [&](quint32 index, const QByteArray& utf8) {
+      QByteArray dataPayload(8, '\0');
+      dataPayload[3] = 1; // UTF-8
+      dataPayload.append(utf8);
+      const QByteArray dataBox = box("data", dataPayload);
+      char idxBytes[4] = {char((index >> 24) & 0xFF), char((index >> 16) & 0xFF),
+                          char((index >> 8) & 0xFF), char(index & 0xFF)};
+      return box(idxBytes, dataBox);
+    };
+    // 2023-06-01T12:00:00Z -> unix 1685620800 -> mac epoch + 2082844800 = 3768465600
+    QByteArray mvhd(24, '\0');
+    const quint32 macTime = 3768465600U;
+    mvhd[4] = char((macTime >> 24) & 0xFF);
+    mvhd[5] = char((macTime >> 16) & 0xFF);
+    mvhd[6] = char((macTime >> 8) & 0xFF);
+    mvhd[7] = char(macTime & 0xFF);
+    QByteArray keysPayload(8, '\0');
+    keysPayload[7] = 2;
+    keysPayload.append(keyEntry("com.apple.quicktime.make"));
+    keysPayload.append(keyEntry("com.apple.quicktime.model"));
+    const QByteArray ilstPayload = ilstEntry(1, "Apple") + ilstEntry(2, "iPhone 15");
+    QByteArray metaPayload(4, '\0');
+    metaPayload.append(box("keys", keysPayload));
+    metaPayload.append(box("ilst", ilstPayload));
+    const QByteArray mp4 =
+        box("ftyp", QByteArrayLiteral("isom\0\0\x02\0isom")) +
+        box("moov", box("mvhd", mvhd) + box("meta", metaPayload));
+
+    // Minimal MKV with EBML + Segment(Info(DateUTC))
+    const auto ebmlElem = [](const QByteArray& id, const QByteArray& payload) {
+      QByteArray e = id;
+      Q_ASSERT(payload.size() < 127);
+      e.append(char(0x80 | payload.size()));
+      e.append(payload);
+      return e;
+    };
+    // 2022-01-01T00:00:00Z -> 21 years after 2001-01-01 (5 leap years: 04,08,12,16,20)
+    // = (21 * 365 + 5) * 86400 = 662688000s = 662688000000000000 ns
+    const qint64 mkvNanos = 662688000LL * 1'000'000'000LL;
+    QByteArray dateUtc(8, '\0');
+    for (int i = 0; i < 8; ++i) dateUtc[7 - i] = char((mkvNanos >> (i * 8)) & 0xFF);
+    const QByteArray mkv =
+        ebmlElem(QByteArrayLiteral("\x1A\x45\xDF\xA3"), QByteArrayLiteral("\x42\x86\x81\x01")) +
+        ebmlElem(QByteArrayLiteral("\x18\x53\x80\x67"),
+                 ebmlElem(QByteArrayLiteral("\x15\x49\xA9\x66"),
+                          ebmlElem(QByteArrayLiteral("\x44\x61"), dateUtc)));
+
+    // Run MediaMetadataIndex with an empty PATH (no magick, no ffprobe).
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto profile = scratchProfile(dir);
+    const QString root = dir.filePath(QStringLiteral("library"));
+    const QString emptyBin = dir.filePath(QStringLiteral("empty-bin"));
+    QVERIFY(QDir().mkpath(root));
+    QVERIFY(QDir().mkpath(emptyBin));
+
+    const QList<QByteArray> envNames = {"PATH", "XDG_CACHE_HOME", "XDG_PICTURES_DIR",
+                                        "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR",
+                                        "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"};
+    QHash<QByteArray, QByteArray> savedEnv;
+    for (const QByteArray& name : envNames) savedEnv.insert(name, qgetenv(name.constData()));
+    const auto restoreEnv = qScopeGuard([&savedEnv] {
+      for (auto it = savedEnv.cbegin(); it != savedEnv.cend(); ++it) {
+        if (it.value().isNull()) qunsetenv(it.key().constData());
+        else qputenv(it.key().constData(), it.value());
+      }
+    });
+    QVERIFY(qputenv("PATH", emptyBin.toUtf8()));
+    QVERIFY(qputenv("XDG_CACHE_HOME", dir.filePath(QStringLiteral("cache")).toUtf8()));
+    for (const char* name : {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR", "OMASNAP_SCREENSHOT_DIR",
+                             "OMARCHY_SCREENSHOT_DIR", "OMARCHY_SCREENRECORD_DIR"}) {
+      QVERIFY(qputenv(name, root.toUtf8()));
+    }
+
+    const QString jpgPath = root + QStringLiteral("/cam.jpg");
+    const QString webpPath = root + QStringLiteral("/cam.webp");
+    const QString tifPath = root + QStringLiteral("/cam.tif");
+    const QString mp4Path = root + QStringLiteral("/clip.mp4");
+    const QString mkvPath = root + QStringLiteral("/clip.mkv");
+    writeSmallFile(jpgPath, jpeg);
+    writeSmallFile(webpPath, webp);
+    writeSmallFile(tifPath, tiff);
+    writeSmallFile(mp4Path, mp4);
+    writeSmallFile(mkvPath, mkv);
+
+    AppSettings settings;
+    settings.setScanDownloads(false);
+    CaptureModel model(&settings);
+    QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 5, 5000);
+    MediaMetadataIndex index(&model);
+    QTRY_VERIFY_WITH_TIMEOUT(!index.indexing() && index.completed() == 5, 10000);
+
+    const QDateTime expectedPhoto(QDate(2024, 7, 15), QTime(14, 30, 5));
+    for (const QString& p : {jpgPath, webpPath, tifPath}) {
+      const CaptureRecord& r = model.recordAt(model.rowOf(p));
+      QCOMPARE(r.captured, expectedPhoto);
+      QCOMPARE(r.camera, QStringLiteral("Fujifilm X-T5"));
+      QCOMPARE(r.lens, QStringLiteral("XF 23mm f/2"));
+    }
+    const CaptureRecord& mp4Rec = model.recordAt(model.rowOf(mp4Path));
+    QCOMPARE(mp4Rec.captured,
+             QDateTime::fromSecsSinceEpoch(1685620800LL, QTimeZone::utc()).toLocalTime());
+    QCOMPARE(mp4Rec.camera, QStringLiteral("Apple iPhone 15"));
+    const CaptureRecord& mkvRec = model.recordAt(model.rowOf(mkvPath));
+    QCOMPARE(mkvRec.captured,
+             QDateTime::fromSecsSinceEpoch(1640995200LL, QTimeZone::utc()).toLocalTime());
   }
 
 private:
