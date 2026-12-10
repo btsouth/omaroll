@@ -74,11 +74,6 @@ public:
     // Read QML on the GUI thread, then latch that snapshot during scene sync.
     // A later GUI update must not label an earlier frame as containing media.
     QObject::connect(window, &QQuickWindow::afterAnimating, window, [window, state, trace = *this] {
-      // Once the library grid has presented its first ready frame, no further
-      // startup stages remain on this window.
-      if (state->reported.load(std::memory_order_relaxed) & 4) {
-        return;
-      }
       QVariant ready;
       int readyBits = 0;
       if (QMetaObject::invokeMethod(window, "startupReadiness", Q_RETURN_ARG(QVariant, ready))) {
@@ -87,6 +82,7 @@ public:
       }
       // A track flag can precede decoded pixels by hundreds of milliseconds.
       // Observe the sink on the GUI thread, including an already-arrived frame.
+      // Skip the object-tree walk while the library grid is showing (bit 4).
       if (!state->sink && !state->decoded && !(readyBits & 4)) {
         auto* player = window->findChild<QMediaPlayer*>(QStringLiteral("viewerPlayer"));
         if (player && player->videoSink()) {
