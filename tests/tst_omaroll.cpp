@@ -19047,6 +19047,17 @@ private slots:
     const CaptureRecord& mkvRec = model.recordAt(model.rowOf(mkvPath));
     QCOMPARE(mkvRec.captured,
              QDateTime::fromSecsSinceEpoch(1640995200LL, QTimeZone::utc()).toLocalTime());
+
+    // Oversized MP4 meta boxes (>256 KiB) must report unhandled so ffprobe runs.
+    const QByteArray hugeMeta = box("meta", QByteArray(256 * 1024 + 16, '\0'));
+    const QByteArray hugeDirect =
+        box("ftyp", QByteArrayLiteral("isom\0\0\x02\0isom")) +
+        box("moov", box("mvhd", mvhd) + hugeMeta);
+    QVERIFY(!EmbeddedMetadata::parseVideoDetails(hugeDirect).handled);
+    const QByteArray hugeUdta =
+        box("ftyp", QByteArrayLiteral("isom\0\0\x02\0isom")) +
+        box("moov", box("mvhd", mvhd) + box("udta", hugeMeta));
+    QVERIFY(!EmbeddedMetadata::parseVideoDetails(hugeUdta).handled);
   }
 
 private:

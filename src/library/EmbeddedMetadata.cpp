@@ -833,27 +833,43 @@ ImageHeader walkImageHeader(Source& source, bool wantEmbedded) {
   if (result.head.startsWith(QByteArrayLiteral("\xFF\xD8\xFF"))) {
     Packets packetsFound;
     bool gotExif = false;
+    bool hitLimit = true;
     qint64 at = 2;
     for (int count = 0; count < kMaximumSegments; ++count) {
       const QByteArray header = source.read(at, 4);
-      if (header.size() < 2 || quint8(header.at(0)) != 0xFF) break;
+      if (header.size() < 2 || quint8(header.at(0)) != 0xFF) {
+        hitLimit = false;
+        break;
+      }
       const quint8 marker = quint8(header.at(1));
       if (marker == 0xFF) {
         ++at;
         continue;
       }
-      if (marker == 0xD9 || marker == 0xDA) break;
+      if (marker == 0xD9 || marker == 0xDA) {
+        hitLimit = false;
+        break;
+      }
       if (marker == 0x01 || marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7)) {
         at += 2;
         continue;
       }
-      if (header.size() < 4) break;
+      if (header.size() < 4) {
+        hitLimit = false;
+        break;
+      }
       const quint16 length = be16(header, 2);
-      if (length < 2) break;
+      if (length < 2) {
+        hitLimit = false;
+        break;
+      }
       const qint64 dataLength = length - 2;
       if (marker == 0xE1 && (!gotExif || (wantEmbedded && packetsFound.xmp.isEmpty()))) {
         const QByteArray data = source.readExactly(at + 4, dataLength);
-        if (data.isEmpty() && dataLength > 0) break;
+        if (data.isEmpty() && dataLength > 0) {
+          hitLimit = false;
+          break;
+        }
         if (!gotExif && data.startsWith(kJpegExifPrefix)) {
           gotExif = true;
           parseTiffExifBytes(data.mid(kJpegExifPrefix.size()), result.exif);
@@ -862,15 +878,23 @@ ImageHeader walkImageHeader(Source& source, bool wantEmbedded) {
         }
       } else if (wantEmbedded && marker == 0xED && packetsFound.iptc.isEmpty()) {
         const QByteArray data = source.readExactly(at + 4, dataLength);
-        if (data.isEmpty() && dataLength > 0) break;
+        if (data.isEmpty() && dataLength > 0) {
+          hitLimit = false;
+          break;
+        }
         if (data.startsWith(kPhotoshopPrefix)) {
           packetsFound.iptc = iptcResource(data.mid(kPhotoshopPrefix.size()));
         }
       }
       at += 2 + length;
-      if (gotExif && !wantEmbedded) break;
+      if (gotExif && !wantEmbedded) {
+        hitLimit = false;
+        break;
+      }
     }
-    result.exif.handled = true;
+    if (!hitLimit || gotExif) {
+      result.exif.handled = true;
+    }
     if (wantEmbedded) result.embedded = fieldsFromPackets(packetsFound);
     return result;
   }
@@ -885,14 +909,18 @@ ImageHeader walkImageHeader(Source& source, bool wantEmbedded) {
       if (chunk.isEmpty()) break;
       const qint64 length = le32(chunk, 4);
       if (chunk.startsWith("EXIF") && !gotExif) {
+        if (length > kMaximumPacketBytes) {
+          return result;
+        }
         gotExif = true;
-        if (length > 0 && length <= kMaximumPacketBytes) {
+        if (length > 0) {
           const QByteArray data = source.readExactly(at + 8, length);
-          if (!data.isEmpty()) {
-            const QByteArray tiff =
-                data.startsWith(kJpegExifPrefix) ? data.mid(kJpegExifPrefix.size()) : data;
-            parseTiffExifBytes(tiff, result.exif);
+          if (data.isEmpty()) {
+            return result;
           }
+          const QByteArray tiff =
+              data.startsWith(kJpegExifPrefix) ? data.mid(kJpegExifPrefix.size()) : data;
+          parseTiffExifBytes(tiff, result.exif);
         }
       } else if (wantEmbedded && chunk.startsWith("XMP ") && packetsFound.xmp.isEmpty()) {
         if (length > 0 && length <= kMaximumPacketBytes) {
@@ -1087,7 +1115,8 @@ VideoDetails walkMp4(Source& source) {
 
   QString streamCreation;
   qint64 pos = moovStart;
-  for (int i = 0; i < kMaximumBoxes && pos < moovEnd; ++i) {
+  int moovBoxes = 0;
+  for (; moovBoxes < kMaximumBoxes && pos < moovEnd; ++moovBoxes) {
     QByteArray type;
     qint64 payload = 0;
     qint64 next = 0;
@@ -1097,24 +1126,32 @@ VideoDetails walkMp4(Source& source) {
       if (!ts.isEmpty() && out.creationTime.isEmpty()) out.creationTime = ts;
     } else if (type == "meta") {
       const qint64 len = next - payload;
-      if (len > 0 && len <= 256 * 1024) {
-        parseMp4Meta(source.readExactly(payload, len), out);
+      if (len > 256 * 1024) return {};
+      if (len > 0) {
+        const QByteArray metaBytes = source.readExactly(payload, len);
+        if (metaBytes.isEmpty()) return {};
+        parseMp4Meta(metaBytes, out);
       }
     } else if (type == "udta") {
       qint64 u = payload;
-      for (int j = 0; j < 32 && u < next; ++j) {
+      int udtaBoxes = 0;
+      for (; udtaBoxes < 32 && u < next; ++udtaBoxes) {
         QByteArray utype;
         qint64 upayload = 0;
         qint64 unext = 0;
         if (!readIsoBoxHeader(source, u, next, &utype, &upayload, &unext)) break;
         if (utype == "meta") {
           const qint64 len = unext - upayload;
-          if (len > 0 && len <= 256 * 1024) {
-            parseMp4Meta(source.readExactly(upayload, len), out);
+          if (len > 256 * 1024) return {};
+          if (len > 0) {
+            const QByteArray metaBytes = source.readExactly(upayload, len);
+            if (metaBytes.isEmpty()) return {};
+            parseMp4Meta(metaBytes, out);
           }
         }
         u = unext;
       }
+      if (udtaBoxes == 32 && u < next) return {};
     } else if (type == "trak" && streamCreation.isEmpty()) {
       qint64 t = payload;
       for (int j = 0; j < 32 && t < next; ++j) {
@@ -1142,6 +1179,7 @@ VideoDetails walkMp4(Source& source) {
     }
     pos = next;
   }
+  if (moovBoxes == kMaximumBoxes && pos < moovEnd) return {};
 
   if (out.creationTime.isEmpty() && !streamCreation.isEmpty()) {
     out.creationTime = streamCreation;
@@ -1362,15 +1400,29 @@ VideoDetails walkMkv(Source& source) {
       break;
     }
     const qint64 len = next - payload;
-    if (id == 0x114D9B74 && len > 0 && len <= 64 * 1024) {
-      parseMkvSeekHead(source.readExactly(payload, len), segStart, seekInfoOffsets,
-                       seekTagsOffsets);
-    } else if (id == 0x1549A966 && len > 0 && len <= 64 * 1024) {
-      parseMkvInfo(source.readExactly(payload, len), out);
-      sawInfo = true;
-    } else if (id == 0x1254C367 && len > 0 && len <= 256 * 1024) {
-      parseMkvTags(source.readExactly(payload, len), out);
-      sawTags = true;
+    if (id == 0x114D9B74) {
+      if (len > 64 * 1024) return {};
+      if (len > 0) {
+        const QByteArray seekBytes = source.readExactly(payload, len);
+        if (seekBytes.isEmpty()) return {};
+        parseMkvSeekHead(seekBytes, segStart, seekInfoOffsets, seekTagsOffsets);
+      }
+    } else if (id == 0x1549A966) {
+      if (len > 64 * 1024) return {};
+      if (len > 0) {
+        const QByteArray infoBytes = source.readExactly(payload, len);
+        if (infoBytes.isEmpty()) return {};
+        parseMkvInfo(infoBytes, out);
+        sawInfo = true;
+      }
+    } else if (id == 0x1254C367) {
+      if (len > 256 * 1024) return {};
+      if (len > 0) {
+        const QByteArray tagsBytes = source.readExactly(payload, len);
+        if (tagsBytes.isEmpty()) return {};
+        parseMkvTags(tagsBytes, out);
+        sawTags = true;
+      }
     }
     if (unknown || next <= pos) break;
     pos = next;
@@ -1381,11 +1433,16 @@ VideoDetails walkMkv(Source& source) {
       quint64 id = 0;
       qint64 payload = 0;
       qint64 next = 0;
-      if (readEbmlHeaderAt(source, offset, segEnd, &id, &payload, &next) &&
-          id == 0x1549A966 && next - payload > 0 && next - payload <= 64 * 1024) {
-        parseMkvInfo(source.readExactly(payload, next - payload), out);
-        sawInfo = true;
-        break;
+      if (readEbmlHeaderAt(source, offset, segEnd, &id, &payload, &next) && id == 0x1549A966) {
+        const qint64 len = next - payload;
+        if (len > 64 * 1024) return {};
+        if (len > 0) {
+          const QByteArray infoBytes = source.readExactly(payload, len);
+          if (infoBytes.isEmpty()) return {};
+          parseMkvInfo(infoBytes, out);
+          sawInfo = true;
+          break;
+        }
       }
     }
   }
@@ -1394,10 +1451,15 @@ VideoDetails walkMkv(Source& source) {
       quint64 id = 0;
       qint64 payload = 0;
       qint64 next = 0;
-      if (readEbmlHeaderAt(source, offset, segEnd, &id, &payload, &next) &&
-          id == 0x1254C367 && next - payload > 0 && next - payload <= 256 * 1024) {
-        parseMkvTags(source.readExactly(payload, next - payload), out);
-        break;
+      if (readEbmlHeaderAt(source, offset, segEnd, &id, &payload, &next) && id == 0x1254C367) {
+        const qint64 len = next - payload;
+        if (len > 256 * 1024) return {};
+        if (len > 0) {
+          const QByteArray tagsBytes = source.readExactly(payload, len);
+          if (tagsBytes.isEmpty()) return {};
+          parseMkvTags(tagsBytes, out);
+          break;
+        }
       }
     }
   }
