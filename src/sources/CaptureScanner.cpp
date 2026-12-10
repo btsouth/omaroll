@@ -16,10 +16,13 @@
 #include <QMimeDatabase>
 #include <QMutex>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 
 #include <algorithm>
 
+#include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 
 namespace {
@@ -45,7 +48,31 @@ const QStringList kVideoSuffixes = {
     QStringLiteral("f4v"), QStringLiteral("qt"),   QStringLiteral("vob"),  QStringLiteral("mpe"),
 };
 
-const QStringList kDocumentSuffixes = {QStringLiteral("pdf")};
+const QSet<QString>& imageSuffixSet() {
+  static const QSet<QString> set(kImageSuffixes.cbegin(), kImageSuffixes.cend());
+  return set;
+}
+
+const QSet<QString>& videoSuffixSet() {
+  static const QSet<QString> set(kVideoSuffixes.cbegin(), kVideoSuffixes.cend());
+  return set;
+}
+
+QString fastLowerSuffix(const QString& name) {
+  if (name.endsWith(u".svg.gz", Qt::CaseInsensitive)) {
+    return QStringLiteral("svgz");
+  }
+  const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+  if (dot < 0 || dot + 1 >= name.size()) {
+    return {};
+  }
+  return name.mid(dot + 1).toLower();
+}
+
+QString fastCompleteBaseName(const QString& name) {
+  const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+  return dot >= 0 ? name.left(dot) : name;
+}
 
 // Producers Omarchy users actually have installed. Each entry pairs a name
 // pattern with the kind it implies; capture group 1, when present, is a
@@ -124,6 +151,9 @@ bool isSkippedDirectory(const QString& name) {
 // screenrecording-<stamp>-processed.mp4 before moving it over the original.
 // Neither is a capture and both would flash into the grid otherwise.
 bool isTransientCaptureArtifact(const QString& name) {
+  if (!name.startsWith(u"screenrecording-", Qt::CaseInsensitive)) {
+    return false;
+  }
   static const QRegularExpression transient(
       QStringLiteral(
           R"(^screenrecording-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-(?:preview\.png|processed\.mp4)$)"),
@@ -134,17 +164,19 @@ bool isTransientCaptureArtifact(const QString& name) {
 } // namespace
 
 bool CaptureScanner::isImage(const QString& suffix) {
-  return kImageSuffixes.contains(suffix.toLower()) || CameraRaw::isRaw(suffix);
+  if (suffix.isEmpty()) return false;
+  const QString lower = suffix.toLower();
+  return imageSuffixSet().contains(lower) || CameraRaw::isRaw(lower);
 }
 
 const QStringList& CaptureScanner::imageSuffixes() { return kImageSuffixes; }
 
 bool CaptureScanner::isVideo(const QString& suffix) {
-  return kVideoSuffixes.contains(suffix.toLower());
+  return !suffix.isEmpty() && videoSuffixSet().contains(suffix.toLower());
 }
 
 bool CaptureScanner::isDocument(const QString& suffix) {
-  return kDocumentSuffixes.contains(suffix.toLower());
+  return suffix.compare(u"pdf", Qt::CaseInsensitive) == 0;
 }
 
 bool CaptureScanner::isSupported(const QString& suffix) {
@@ -287,11 +319,13 @@ QString CaptureScanner::mediaSuffix(const QString& path, bool explicitOpen) {
   if (path.isEmpty()) {
     return {};
   }
-  const QFileInfo info(path);
-  const QString suffix = path.endsWith(u".svg.gz", Qt::CaseInsensitive) ? QStringLiteral("svgz") : info.suffix().toLower();
+  const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+  const QString name = slash >= 0 ? path.mid(slash + 1) : path;
+  const QString suffix = fastLowerSuffix(name);
   if (!suffix.isEmpty() && isSupported(suffix)) {
     return suffix;
   }
+  const QFileInfo info(path);
   // Extensions such as .ts (TypeScript or MPEG-TS) and .ogg (usually audio)
   // are ambiguous, so they are never listed by suffix. A file the user opened
   // explicitly is judged by its content instead, and later lookups of that
@@ -340,6 +374,17 @@ QString CaptureScanner::mediaSuffix(const QString& path, bool explicitOpen) {
 
 bool CaptureScanner::classifyByName(const QString& fileName, CaptureRecord::Kind& kind,
                                     QDateTime& captured) {
+  if (fileName.isEmpty()) {
+    return false;
+  }
+  // Every producer pattern begins with a digit or one of s/f/v/r. Rejecting
+  // ordinary photo prefixes (IMG_, DSC_, PXL_, etc.) up front avoids running
+  // seven regular expressions on every file in a large library.
+  const QChar first = fileName.at(0).toLower();
+  if (!first.isDigit() && first != QLatin1Char('s') && first != QLatin1Char('f') &&
+      first != QLatin1Char('v') && first != QLatin1Char('r')) {
+    return false;
+  }
   for (const NamePattern& pattern : namePatterns()) {
     const QRegularExpressionMatch match = pattern.expression.match(fileName);
     if (!match.hasMatch()) {
@@ -405,71 +450,51 @@ QList<CaptureRecord> CaptureScanner::scan(const QList<Root>& roots, const std::a
         traversedDirectories->append(directory);
       }
 
-      QDir dir(directory);
-      const QFileInfoList entries = explicitFile
-          ? QFileInfoList{rootInfo}
-          : dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDir::NoSort);
       // .xmp sidecars in this folder, from the same listing, so finding them
       // costs no extra syscalls. Matched to their media below.
-      QHash<QString, QFileInfo> sidecars;
+      struct SidecarInfo {
+        QString fileName;
+        qint64 modified = 0;
+        qint64 bytes = 0;
+      };
+      QHash<QString, SidecarInfo> sidecars;
       QHash<QString, int> baseNames;
       QHash<QString, int> rawBaseNames;
       const qsizetype firstRecord = records.size();
+      const QString dirPrefix =
+          directory == QLatin1Char('/') ? QStringLiteral("/") : directory + QLatin1Char('/');
 
-      for (const QFileInfo& entry : entries) {
-        const QString name = entry.fileName();
-        if (!explicitFile && !entry.isDir() && name.endsWith(u".xmp", Qt::CaseInsensitive) &&
-            !name.startsWith(QLatin1Char('.'))) {
-          sidecars.insert(name.toLower(), entry);
-          continue;
-        }
-
-        if (entry.isDir()) {
-          if (depth < root.maxDepth && !isSkippedDirectory(name)) {
-            const QString canonicalChild = entry.canonicalFilePath();
-            if (!canonicalChild.isEmpty()) {
-              pending.append({canonicalChild, depth + 1});
-            }
-          }
-          continue;
-        }
-
-        if (!explicitFile && (name.startsWith(QLatin1Char('.')) || isTransientCaptureArtifact(name))) {
-          continue;
-        }
-
-        if (!explicitFile && !entry.suffix().isEmpty() && !isSupported(entry.suffix()) &&
-            !entry.fileName().endsWith(u".svg.gz", Qt::CaseInsensitive)) continue;
-        const QString suffix = mediaSuffix(entry.absoluteFilePath(), explicitFile);
+      const auto addFileRecord = [&](const QString& name, const QString& entryPath,
+                                     const QString& canonicalFile, const struct stat& status,
+                                     const QString& suffix) {
         const bool image = isImage(suffix);
         const bool video = isVideo(suffix);
         const bool document = isDocument(suffix);
         if (!image && !video && !document) {
-          continue;
+          return;
         }
+        const bool raw = image && CameraRaw::isRaw(suffix);
         // Who could own "<name>.xmp", counted from the listing, so a file
         // already brought in by another root still counts.
         if (!explicitFile) {
-          const QString base = entry.completeBaseName().toLower();
+          const QString base = fastCompleteBaseName(name).toLower();
           ++baseNames[base];
-          if (image && CameraRaw::isRaw(suffix)) ++rawBaseNames[base];
+          if (raw) ++rawBaseNames[base];
         }
-
-        // The directory is already canonical, so only a symlink needs the
-        // realpath walk; on a slow mount that is one syscall chain per file.
-        const QString canonicalFile =
-            entry.isSymLink() ? entry.canonicalFilePath() : directory + QLatin1Char('/') + name;
         if (canonicalFile.isEmpty() || seenFiles.contains(canonicalFile)) {
-          continue;
+          return;
         }
         seenFiles.insert(canonicalFile);
 
+        const qint64 modifiedMs = static_cast<qint64>(status.st_mtim.tv_sec) * 1000 +
+                                  static_cast<qint64>(status.st_mtim.tv_nsec) / 1'000'000;
+
         CaptureRecord record;
         record.path = canonicalFile;
-        record.entryPath = entry.absoluteFilePath();
+        record.entryPath = entryPath;
         record.fileName = name;
-        record.bytes = entry.size();
-        record.modified = entry.lastModified().toMSecsSinceEpoch();
+        record.bytes = static_cast<qint64>(status.st_size);
+        record.modified = modifiedMs;
         record.video = video;
         record.document = document;
         // Played with Qt's movie reader, which has no format to pin: only a
@@ -477,14 +502,12 @@ QList<CaptureRecord> CaptureScanner::scan(const QList<Root>& roots, const std::a
         record.animated = image && (suffix == u"gif" || suffix == u"webp") &&
                           ImageFormats::looksAnimated(canonicalFile, suffix) &&
                           !DecodeJournal::isBlocked(canonicalFile);
-        record.raw = image && CameraRaw::isRaw(suffix);
-        record.captured = entry.lastModified();
-        struct stat status {};
-        if (::stat(QFile::encodeName(canonicalFile).constData(), &status) == 0) {
-          record.device = status.st_dev;
-          record.inode = status.st_ino;
-          record.thumbnailVersion = ThumbnailSource::version(canonicalFile, FileVersion::thumbnailKey(status));
-        }
+        record.raw = raw;
+        record.captured = QDateTime::fromMSecsSinceEpoch(modifiedMs);
+        record.device = status.st_dev;
+        record.inode = status.st_ino;
+        record.thumbnailVersion =
+            ThumbnailSource::version(canonicalFile, FileVersion::thumbnailKey(status));
 
         CaptureRecord::Kind named = CaptureRecord::Picture;
         QDateTime namedTime;
@@ -511,7 +534,120 @@ QList<CaptureRecord> CaptureScanner::scan(const QList<Root>& roots, const std::a
           record.kind = video ? root.videoFallback : root.imageFallback;
         }
 
-        records.append(record);
+        records.append(std::move(record));
+      };
+
+      if (explicitFile) {
+        const QString name = rootInfo.fileName();
+        const QString entryPath = rootInfo.absoluteFilePath();
+        const QString suffix = mediaSuffix(entryPath, true);
+        if (!suffix.isEmpty()) {
+          const QString canonicalFile =
+              rootInfo.isSymLink() ? rootInfo.canonicalFilePath() : dirPrefix + name;
+          struct stat status {};
+          if (!canonicalFile.isEmpty() &&
+              ::stat(QFile::encodeName(canonicalFile).constData(), &status) == 0) {
+            addFileRecord(name, entryPath, canonicalFile, status, suffix);
+          }
+        }
+      } else {
+        DIR* dir = ::opendir(QFile::encodeName(directory).constData());
+        if (!dir) {
+          continue;
+        }
+        const auto closeDir = qScopeGuard([dir] { ::closedir(dir); });
+        const int dirFd = ::dirfd(dir);
+
+        while (const struct dirent* dent = ::readdir(dir)) {
+          const char* rawName = dent->d_name;
+          // Skip ".", "..", hidden files, and hidden directories before any
+          // stat syscall or QString allocation.
+          if (rawName[0] == '.') {
+            continue;
+          }
+          const QString name = QFile::decodeName(rawName);
+          const unsigned char dtype = dent->d_type;
+
+          if (dtype == DT_DIR) {
+            if (depth < root.maxDepth && !isSkippedDirectory(name)) {
+              pending.append({dirPrefix + name, depth + 1});
+            }
+            continue;
+          }
+
+          // For known regular files, reject unsupported extensions and
+          // transient artifacts before paying for fstatat().
+          QString fastSuffix;
+          bool knownSidecar = false;
+          if (dtype == DT_REG) {
+            if (name.endsWith(u".xmp", Qt::CaseInsensitive)) {
+              knownSidecar = true;
+            } else {
+              if (isTransientCaptureArtifact(name)) {
+                continue;
+              }
+              fastSuffix = fastLowerSuffix(name);
+              if (!fastSuffix.isEmpty() && !isSupported(fastSuffix)) {
+                continue;
+              }
+            }
+          }
+
+          struct stat status {};
+          if (::fstatat(dirFd, rawName, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+            continue;
+          }
+          bool isSymlink = false;
+          if (S_ISLNK(status.st_mode)) {
+            isSymlink = true;
+            if (::fstatat(dirFd, rawName, &status, 0) != 0) {
+              continue;
+            }
+          }
+
+          if (S_ISDIR(status.st_mode)) {
+            if (depth < root.maxDepth && !isSkippedDirectory(name)) {
+              const QString canonicalChild =
+                  isSymlink ? QFileInfo(dirPrefix + name).canonicalFilePath() : dirPrefix + name;
+              if (!canonicalChild.isEmpty()) {
+                pending.append({canonicalChild, depth + 1});
+              }
+            }
+            continue;
+          }
+          if (!S_ISREG(status.st_mode)) {
+            continue;
+          }
+
+          if (knownSidecar || (dtype != DT_REG && name.endsWith(u".xmp", Qt::CaseInsensitive))) {
+            const qint64 modifiedMs = static_cast<qint64>(status.st_mtim.tv_sec) * 1000 +
+                                      static_cast<qint64>(status.st_mtim.tv_nsec) / 1'000'000;
+            sidecars.insert(name.toLower(),
+                            {name, modifiedMs, static_cast<qint64>(status.st_size)});
+            continue;
+          }
+
+          if (dtype != DT_REG) {
+            if (isTransientCaptureArtifact(name)) {
+              continue;
+            }
+            fastSuffix = fastLowerSuffix(name);
+            if (!fastSuffix.isEmpty() && !isSupported(fastSuffix)) {
+              continue;
+            }
+          }
+
+          const QString entryPath = dirPrefix + name;
+          const QString suffix = fastSuffix.isEmpty() ? mediaSuffix(entryPath, false) : fastSuffix;
+          if (suffix.isEmpty()) {
+            continue;
+          }
+          // The directory is already canonical, so only a symlink needs the
+          // realpath walk; on a slow mount that is one syscall chain per file.
+          const QString canonicalFile =
+              isSymlink ? QFileInfo(entryPath).canonicalFilePath() : entryPath;
+          addFileRecord(name, entryPath, canonicalFile, status, suffix);
+        }
       }
 
       if (explicitFile) {
@@ -530,17 +666,21 @@ QList<CaptureRecord> CaptureScanner::scan(const QList<Root>& roots, const std::a
         // only media file with it, so a RAW+JPEG pair's JPEG never takes the
         // raw's sidecar and two raws never share one.
         QHash<QString, QString> names;
-        for (auto it = sidecars.cbegin(); it != sidecars.cend(); ++it) names.insert(it.key(), it->fileName());
+        names.reserve(sidecars.size());
+        for (auto it = sidecars.cbegin(); it != sidecars.cend(); ++it) {
+          names.insert(it.key(), it->fileName);
+        }
         for (qsizetype at = firstRecord; at < records.size(); ++at) {
           CaptureRecord& record = records[at];
-          const QString base = QFileInfo(record.fileName).completeBaseName().toLower();
+          const QString base = fastCompleteBaseName(record.fileName).toLower();
           const int owners = (record.raw ? rawBaseNames : baseNames).value(base);
-          const QString sidecar = EmbeddedMetadata::sidecarName(record.fileName, record.raw, owners > 1, names);
+          const QString sidecar =
+              EmbeddedMetadata::sidecarName(record.fileName, record.raw, owners > 1, names);
           if (sidecar.isEmpty()) continue;
-          const QFileInfo& info = sidecars[sidecar.toLower()];
-          record.sidecarPath = directory + QLatin1Char('/') + sidecar;
-          record.sidecarModified = info.lastModified().toMSecsSinceEpoch();
-          record.sidecarBytes = info.size();
+          const SidecarInfo& info = sidecars[sidecar.toLower()];
+          record.sidecarPath = dirPrefix + sidecar;
+          record.sidecarModified = info.modified;
+          record.sidecarBytes = info.bytes;
         }
       }
     }

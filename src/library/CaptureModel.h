@@ -68,6 +68,12 @@ public:
   // Direct access for the proxy's sort and filter, which would otherwise pay
   // for a QVariant per role per comparison across the whole library.
   [[nodiscard]] const CaptureRecord& recordAt(int row) const { return m_records.at(row); }
+  [[nodiscard]] QString formatDayLabel(const QDate& date) const;
+  [[nodiscard]] QString formatShortDateLabel(const QDate& date) const;
+  [[nodiscard]] QString formatTimeLabel(const QTime& time) const;
+  [[nodiscard]] static QString formatKindLabel(const CaptureRecord& record);
+  [[nodiscard]] static QString formatSizeLabel(qint64 bytes);
+  [[nodiscard]] static QString formatRawFormat(const CaptureRecord& record);
 
   struct MetadataUpdate {
     QString path;
@@ -196,6 +202,8 @@ private:
   QTimer m_fallbackRefreshTimer;
   QTimer m_midnightTimer;
   QDate m_labelDate;
+  mutable QHash<QDate, QString> m_dayLabelCache;
+  mutable QHash<QDate, QString> m_shortDateLabelCache;
   bool m_scanning = false;
   bool m_metadataIndexing = false;
   // A scan requested while one is already running, so the newest state is not

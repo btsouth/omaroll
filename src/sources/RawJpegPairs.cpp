@@ -5,6 +5,8 @@
 #include <QFileInfo>
 #include <QSet>
 
+#include <algorithm>
+
 namespace RawJpegPairs {
 Companions find(const QStringList& paths) {
   struct Candidates {
@@ -15,14 +17,24 @@ Companions find(const QStringList& paths) {
   };
   QHash<QString, Candidates> candidates;
   QSet<QString> seen;
+  seen.reserve(paths.size());
   for (const QString& path : paths) {
     if (seen.contains(path)) continue;
     seen.insert(path);
-    const QFileInfo file(path);
-    const QString suffix = file.suffix().toLower();
+    const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+    const qsizetype dot = path.lastIndexOf(QLatin1Char('.'));
+    if (dot <= slash || dot + 1 >= path.size()) continue;
+    const QString suffix = path.mid(dot + 1).toLower();
     const bool raw = CameraRaw::isRaw(suffix);
     if (!raw && suffix != u"jpg" && suffix != u"jpeg") continue;
-    const QString key = file.absolutePath() + QLatin1Char('/') + file.completeBaseName().toCaseFolded();
+    QString dir;
+    if (path.startsWith(QLatin1Char('/'))) {
+      dir = slash == 0 ? QStringLiteral("/") : path.left(slash);
+    } else {
+      dir = QFileInfo(path).absolutePath();
+    }
+    const QString base = path.mid(slash + 1, dot - slash - 1).toCaseFolded();
+    const QString key = dir + QLatin1Char('/') + base;
     Candidates& group = candidates[key];
     if (raw) {
       group.raw = path;
@@ -43,6 +55,11 @@ Companions find(const QStringList& paths) {
 }
 
 void assign(QList<CaptureRecord>& records) {
+  if (std::none_of(records.cbegin(), records.cend(),
+                   [](const CaptureRecord& record) { return record.raw; })) {
+    for (CaptureRecord& record : records) record.companionPath.clear();
+    return;
+  }
   QStringList paths;
   paths.reserve(records.size());
   for (const CaptureRecord& record : records) paths.append(record.path);

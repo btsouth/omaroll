@@ -165,8 +165,7 @@ QList<SectionRows::Section> SectionRows::computeSections() const {
   QList<Day> days;
   const int rows = m_source->rowCount();
   for (int row = 0; row < rows; ++row) {
-    const QDate date =
-        m_source->data(m_source->index(row, 0), CaptureRoles::CapturedRole).toDateTime().date();
+    const QDate date = m_source->capturedDateAt(row);
     if (days.isEmpty() || days.last().date != date) {
       days.append({row, 1, date});
     } else {

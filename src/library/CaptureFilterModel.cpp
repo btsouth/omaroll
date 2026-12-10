@@ -609,40 +609,46 @@ int CaptureFilterModel::folderItemCount(const QString& folder) const {
 }
 
 bool CaptureFilterModel::rebuildFolderIndex() {
-  QSet<QString> unique;
+  QHash<QString, int> directCounts;
   if (sourceModel()) {
-    for (int row = 0; row < sourceModel()->rowCount(); ++row) {
-      const QString path =
-          sourceModel()->data(sourceModel()->index(row, 0), CaptureRoles::PathRole).toString();
-      if (!path.isEmpty()) {
-        unique.insert(QFileInfo(path).absolutePath());
+    const int rows = sourceModel()->rowCount();
+    for (int row = 0; row < rows; ++row) {
+      const QString& path = sourceRecord(row).path;
+      if (path.isEmpty()) continue;
+      const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+      QString directory;
+      if (path.startsWith(QLatin1Char('/'))) {
+        directory = slash <= 0 ? QStringLiteral("/") : path.left(slash);
+      } else {
+        directory = QFileInfo(path).absolutePath();
       }
+      ++directCounts[directory];
     }
   }
-  QStringList folders(unique.begin(), unique.end());
+  QStringList folders = directCounts.keys();
   std::sort(folders.begin(), folders.end(), [](const QString& left, const QString& right) {
     const int folded = QString::compare(left, right, Qt::CaseInsensitive);
     return folded != 0 ? folded < 0 : left < right;
   });
 
   QHash<QString, int> counts;
-  counts.reserve(unique.size());
-  if (sourceModel()) {
-    for (int row = 0; row < sourceModel()->rowCount(); ++row) {
-      const QString path =
-          sourceModel()->data(sourceModel()->index(row, 0), CaptureRoles::PathRole).toString();
-      QString directory = QFileInfo(path).absolutePath();
-      while (!directory.isEmpty()) {
-        // Source roots can contain media only in descendants and therefore
-        // are not necessarily in the visible folder list. Keep ancestor
-        // counts too so source chips and empty-state diagnostics stay honest.
-        ++counts[directory];
-        const QString parent = QFileInfo(directory).path();
-        if (parent == directory || parent == QStringLiteral(".")) {
-          break;
-        }
-        directory = parent;
+  counts.reserve(directCounts.size() * 2);
+  for (auto it = directCounts.cbegin(); it != directCounts.cend(); ++it) {
+    QString directory = it.key();
+    const int count = it.value();
+    while (!directory.isEmpty()) {
+      // Source roots can contain media only in descendants and therefore
+      // are not necessarily in the visible folder list. Keep ancestor
+      // counts too so source chips and empty-state diagnostics stay honest.
+      counts[directory] += count;
+      if (directory == QLatin1Char('/')) {
+        break;
       }
+      const qsizetype slash = directory.lastIndexOf(QLatin1Char('/'));
+      if (slash < 0) {
+        break;
+      }
+      directory = slash == 0 ? QStringLiteral("/") : directory.left(slash);
     }
   }
 
@@ -1271,16 +1277,77 @@ QString CaptureFilterModel::gridLabelAt(int row) const {
       .arg(m_duplicateOrdinals.size());
 }
 
+QDate CaptureFilterModel::capturedDateAt(int row) const {
+  const QModelIndex at = index(row, 0);
+  if (!at.isValid()) {
+    return {};
+  }
+  return sourceRecord(mapToSource(at).row()).captured.date();
+}
+
 QVariantMap CaptureFilterModel::tileAt(int row) const {
   QVariantMap tile;
   const QModelIndex at = index(row, 0);
   if (!at.isValid()) {
     return tile;
   }
-  const QHash<int, QByteArray> names = roleNames();
-  for (auto it = names.cbegin(); it != names.cend(); ++it) {
-    tile.insert(QString::fromUtf8(it.value()), data(at, it.key()));
+  const auto* source = static_cast<const CaptureModel*>(sourceModel());
+  if (!source) {
+    return tile;
   }
+  const CaptureRecord& record = source->recordAt(mapToSource(at).row());
+  const QDate date = record.captured.date();
+  const bool groupedPair =
+      !record.companionPath.isEmpty() && m_groupedOutPaths.contains(record.companionPath);
+
+  static const QString kPath = QStringLiteral("path");
+  static const QString kFileName = QStringLiteral("fileName");
+  static const QString kKind = QStringLiteral("kind");
+  static const QString kKindLabel = QStringLiteral("kindLabel");
+  static const QString kCaptured = QStringLiteral("captured");
+  static const QString kDayKey = QStringLiteral("dayKey");
+  static const QString kDayLabel = QStringLiteral("dayLabel");
+  static const QString kTimeLabel = QStringLiteral("timeLabel");
+  static const QString kDateLabel = QStringLiteral("dateLabel");
+  static const QString kSizeLabel = QStringLiteral("sizeLabel");
+  static const QString kBytes = QStringLiteral("bytes");
+  static const QString kStamp = QStringLiteral("stamp");
+  static const QString kThumbnailVersion = QStringLiteral("thumbnailVersion");
+  static const QString kIsVideo = QStringLiteral("isVideo");
+  static const QString kIsDocument = QStringLiteral("isDocument");
+  static const QString kFavorite = QStringLiteral("favorite");
+  static const QString kHidden = QStringLiteral("hidden");
+  static const QString kCamera = QStringLiteral("camera");
+  static const QString kLens = QStringLiteral("lens");
+  static const QString kRating = QStringLiteral("rating");
+  static const QString kCaption = QStringLiteral("caption");
+  static const QString kRawFormat = QStringLiteral("rawFormat");
+  static const QString kOcrSnippet = QStringLiteral("ocrSnippet");
+
+  tile.insert(kPath, record.path);
+  tile.insert(kFileName, record.fileName);
+  tile.insert(kKind, static_cast<int>(record.kind));
+  tile.insert(kKindLabel, CaptureModel::formatKindLabel(record));
+  tile.insert(kCaptured, record.captured);
+  tile.insert(kDayKey, date.toString(Qt::ISODate));
+  tile.insert(kDayLabel, source->formatDayLabel(date));
+  tile.insert(kTimeLabel, source->formatTimeLabel(record.captured.time()));
+  tile.insert(kDateLabel, source->formatShortDateLabel(date));
+  tile.insert(kSizeLabel, CaptureModel::formatSizeLabel(record.bytes));
+  tile.insert(kBytes, record.bytes);
+  tile.insert(kStamp, record.modified);
+  tile.insert(kThumbnailVersion, record.thumbnailVersion);
+  tile.insert(kIsVideo, record.isVideo());
+  tile.insert(kIsDocument, record.isDocument());
+  tile.insert(kFavorite, record.favorite);
+  tile.insert(kHidden, record.hidden);
+  tile.insert(kCamera, record.camera);
+  tile.insert(kLens, record.lens);
+  tile.insert(kRating, record.rating);
+  tile.insert(kCaption, record.caption);
+  tile.insert(kRawFormat, groupedPair ? QStringLiteral("RAW+JPG")
+                                      : CaptureModel::formatRawFormat(record));
+  tile.insert(kOcrSnippet, ocrSnippet(record));
   return tile;
 }
 
@@ -1900,12 +1967,26 @@ bool CaptureFilterModel::matchesFilters(int sourceRow, const CaptureRecord& reco
     }
   }
   if (!m_folderFilter.isEmpty()) {
-    const QString directory = QFileInfo(record.path).absolutePath();
-    const QString prefix = m_folderFilter.endsWith(QLatin1Char('/'))
-                               ? m_folderFilter
-                               : m_folderFilter + QLatin1Char('/');
-    if (directory != m_folderFilter && !directory.startsWith(prefix)) {
-      return false;
+    const qsizetype slash = record.path.lastIndexOf(QLatin1Char('/'));
+    const QStringView directory =
+        record.path.startsWith(QLatin1Char('/'))
+            ? (slash <= 0 ? QStringView(record.path).left(1) : QStringView(record.path).left(slash))
+            : QStringView();
+    if (!directory.isEmpty()) {
+      const bool rootFilter = m_folderFilter == QLatin1Char('/');
+      if (!rootFilter && directory != m_folderFilter &&
+          !(directory.size() > m_folderFilter.size() && directory.startsWith(m_folderFilter) &&
+            directory.at(m_folderFilter.size()) == QLatin1Char('/'))) {
+        return false;
+      }
+    } else {
+      const QString fallbackDir = QFileInfo(record.path).absolutePath();
+      const QString prefix = m_folderFilter.endsWith(QLatin1Char('/'))
+                                 ? m_folderFilter
+                                 : m_folderFilter + QLatin1Char('/');
+      if (fallbackDir != m_folderFilter && !fallbackDir.startsWith(prefix)) {
+        return false;
+      }
     }
   }
   if (refine && m_kindFilter != kAllKinds) {
