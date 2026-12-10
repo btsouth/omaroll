@@ -297,7 +297,7 @@ void DuplicateIndex::start() {
             guard.data(),
             [guard, generation, done] {
               if (guard && guard->m_generation == generation && guard->m_active) {
-                guard->setProgress(done, guard->m_total);
+                guard->setProgress(std::max(guard->m_completed, done), guard->m_total);
               }
             },
             Qt::QueuedConnection);

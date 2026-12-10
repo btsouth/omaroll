@@ -24,6 +24,7 @@
 #include <bit>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -1035,7 +1036,7 @@ void SimilarityIndex::start() {
             guard.data(),
             [guard, generation, done] {
               if (guard && guard->m_generation == generation && guard->m_active) {
-                guard->setProgress(done, guard->m_total);
+                guard->setProgress(std::max(guard->m_completed, done), guard->m_total);
               }
             },
             Qt::QueuedConnection);
@@ -1060,9 +1061,18 @@ void SimilarityIndex::start() {
     if (!uncached.empty() && !cancel->load()) {
       const int workers = std::clamp(
           std::min(static_cast<int>(uncached.size()), QThread::idealThreadCount()), 1, 6);
+      // Camera RAW previews can fall back to half-size demosaics; serialize
+      // RAW reads so concurrent workers keep the same memory ceiling.
+      std::mutex rawMutex;
       const auto decodeOne = [&](int index) {
         const Candidate& candidate = work.at(index);
-        Signature signature = signatureOf(candidate.path, cancel.get());
+        Signature signature;
+        if (CameraRaw::isRawFile(candidate.path)) {
+          std::scoped_lock lock(rawMutex);
+          signature = signatureOf(candidate.path, cancel.get());
+        } else {
+          signature = signatureOf(candidate.path, cancel.get());
+        }
         signature.bytes = candidate.bytes;
         signature.modified = candidate.modified;
         const QFileInfo current(candidate.path);
