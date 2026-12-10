@@ -19058,6 +19058,42 @@ private slots:
         box("ftyp", QByteArrayLiteral("isom\0\0\x02\0isom")) +
         box("moov", box("mvhd", mvhd) + box("udta", hugeMeta));
     QVERIFY(!EmbeddedMetadata::parseVideoDetails(hugeUdta).handled);
+
+    // QuickTime MOV files with direct udta ©mak/©mod international-text atoms
+    // (as written by ffmpeg and QuickTime) must preserve camera make and model.
+    const auto qtUdtaText = [&](const char tag[4], const QByteArray& text) {
+      QByteArray payload;
+      const quint16 n = quint16(text.size());
+      payload.append(char((n >> 8) & 0xFF));
+      payload.append(char(n & 0xFF));
+      payload.append('\x15'); // English language code (0x15C7)
+      payload.append('\xC7');
+      payload.append(text);
+      return box(tag, payload);
+    };
+    const QByteArray qtMov =
+        box("ftyp", QByteArrayLiteral("qt  \0\0\x02\0qt  ")) +
+        box("moov", box("mvhd", mvhd) +
+                        box("udta", qtUdtaText("\xA9""mak", "Canon") +
+                                        qtUdtaText("\xA9""mod", "EOS R5")));
+    const EmbeddedMetadata::VideoDetails qtDetails = EmbeddedMetadata::parseVideoDetails(qtMov);
+    QVERIFY(qtDetails.handled);
+    QCOMPARE(qtDetails.make, QStringLiteral("Canon"));
+    QCOMPARE(qtDetails.model, QStringLiteral("EOS R5"));
+
+    // Unix-epoch mvhd creation_time (< 1970 Mac offset) matches ffprobe.
+    QByteArray unixMvhd(24, '\0');
+    const quint32 unixTime = 1622541600U; // 2021-06-01T10:00:00Z
+    unixMvhd[4] = char((unixTime >> 24) & 0xFF);
+    unixMvhd[5] = char((unixTime >> 16) & 0xFF);
+    unixMvhd[6] = char((unixTime >> 8) & 0xFF);
+    unixMvhd[7] = char(unixTime & 0xFF);
+    const QByteArray unixMp4 =
+        box("ftyp", QByteArrayLiteral("isom\0\0\x02\0isom")) + box("moov", box("mvhd", unixMvhd));
+    const EmbeddedMetadata::VideoDetails unixDetails = EmbeddedMetadata::parseVideoDetails(unixMp4);
+    QVERIFY(unixDetails.handled);
+    QCOMPARE(QDateTime::fromString(unixDetails.creationTime, Qt::ISODate).toSecsSinceEpoch(),
+             qint64(unixTime));
   }
 
 private:

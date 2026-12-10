@@ -1031,8 +1031,6 @@ void parseMp4Meta(const QByteArray& metaBytes, VideoDetails& out) {
       } else if (keyName == u"com.apple.quicktime.model" && out.model.isEmpty()) {
         out.model = readBoxTextData(payload);
       }
-    } else if (tag == QByteArrayLiteral("\xA9""day") && out.creationTime.isEmpty()) {
-      out.creationTime = readBoxTextData(payload);
     } else if (tag == QByteArrayLiteral("\xA9""mak") && out.make.isEmpty()) {
       out.make = readBoxTextData(payload);
     } else if (tag == QByteArrayLiteral("\xA9""mod") && out.model.isEmpty()) {
@@ -1081,8 +1079,33 @@ QString readMp4CreationTime(Source& source, qint64 start, qint64 end) {
   } else {
     return {};
   }
-  if (raw <= kMacEpochOffset || raw - kMacEpochOffset > 4102444800ULL) return {};
-  return formatIsoUtcSeconds(qint64(raw - kMacEpochOffset));
+  if (raw == 0) return {};
+  const quint64 unixSec = raw >= kMacEpochOffset ? raw - kMacEpochOffset : raw;
+  if (unixSec == 0 || unixSec > 4102444800ULL) return {};
+  return formatIsoUtcSeconds(qint64(unixSec));
+}
+
+QString readQuickTimeUdtaText(Source& source, qint64 payload, qint64 end) {
+  const qint64 len = end - payload;
+  if (len < 4) return {};
+  const QByteArray bytes =
+      source.readExactly(payload, qMin<qint64>(len, 4 + kMaximumExifText));
+  if (bytes.size() < 4) return {};
+  // Some writers wrap the text in a child "data" atom; QuickTime international
+  // text atoms use a 2-byte big-endian byte length, 2-byte language code, then
+  // the string bytes.
+  if (bytes.size() >= 16 && bytes.mid(4, 4) == "data") {
+    const QString fromData = readBoxTextData(bytes);
+    if (!fromData.isEmpty()) return fromData;
+  }
+  const quint16 textLen = be16(bytes, 0);
+  const qsizetype available = bytes.size() - 4;
+  const qsizetype count = qMin<qsizetype>(qsizetype(textLen), qMin<qsizetype>(available, kMaximumExifText));
+  if (count <= 0) return {};
+  QByteArray raw = bytes.mid(4, count);
+  const qsizetype nul = raw.indexOf('\0');
+  if (nul >= 0) raw.truncate(nul);
+  return QString::fromUtf8(raw).trimmed();
 }
 
 VideoDetails walkMp4(Source& source) {
@@ -1148,6 +1171,10 @@ VideoDetails walkMp4(Source& source) {
             if (metaBytes.isEmpty()) return {};
             parseMp4Meta(metaBytes, out);
           }
+        } else if (utype == QByteArrayLiteral("\xA9""mak") && out.make.isEmpty()) {
+          out.make = readQuickTimeUdtaText(source, upayload, unext);
+        } else if (utype == QByteArrayLiteral("\xA9""mod") && out.model.isEmpty()) {
+          out.model = readQuickTimeUdtaText(source, upayload, unext);
         }
         u = unext;
       }
