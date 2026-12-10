@@ -1322,6 +1322,7 @@ QVariantMap CaptureFilterModel::tileAt(int row) const {
   static const QString kRating = QStringLiteral("rating");
   static const QString kCaption = QStringLiteral("caption");
   static const QString kRawFormat = QStringLiteral("rawFormat");
+  static const QString kCompanionPath = QStringLiteral("companionPath");
   static const QString kOcrSnippet = QStringLiteral("ocrSnippet");
 
   tile.insert(kPath, record.path);
@@ -1347,6 +1348,9 @@ QVariantMap CaptureFilterModel::tileAt(int row) const {
   tile.insert(kCaption, record.caption);
   tile.insert(kRawFormat, groupedPair ? QStringLiteral("RAW+JPG")
                                       : CaptureModel::formatRawFormat(record));
+  tile.insert(kCompanionPath, (!m_pairRawJpeg || m_duplicatesOnly || m_similarOnly)
+                                  ? QString()
+                                  : record.companionPath);
   tile.insert(kOcrSnippet, ocrSnippet(record));
   return tile;
 }
@@ -1973,10 +1977,15 @@ bool CaptureFilterModel::matchesFilters(int sourceRow, const CaptureRecord& reco
             ? (slash <= 0 ? QStringView(record.path).left(1) : QStringView(record.path).left(slash))
             : QStringView();
     if (!directory.isEmpty()) {
-      const bool rootFilter = m_folderFilter == QLatin1Char('/');
-      if (!rootFilter && directory != m_folderFilter &&
-          !(directory.size() > m_folderFilter.size() && directory.startsWith(m_folderFilter) &&
-            directory.at(m_folderFilter.size()) == QLatin1Char('/'))) {
+      const bool hasTrailingSlash = m_folderFilter.endsWith(QLatin1Char('/'));
+      const bool matchesFolder =
+          directory == m_folderFilter ||
+          (hasTrailingSlash
+               ? directory.startsWith(m_folderFilter)
+               : (directory.size() > m_folderFilter.size() &&
+                  directory.startsWith(m_folderFilter) &&
+                  directory.at(m_folderFilter.size()) == QLatin1Char('/')));
+      if (!matchesFolder) {
         return false;
       }
     } else {
