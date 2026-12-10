@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.21.1
+
+Faster library indexing, scanning and review sets, and lower idle CPU use.
+[Install or update](https://github.com/btsouth/omaroll#install-or-update).
+
+### Changed
+
+- Dates, camera and lens details for JPEG, WebP and TIFF photos, and creation
+  dates and camera details for MP4, MOV, MKV and WebM videos, are now read
+  directly in-process instead of starting `magick` or `ffprobe` for each batch.
+  Unsupported or oversized containers still fall back to those tools.
+- Library scanning walks directories directly without extra metadata lookups for
+  hidden or unsupported files, and folder filtering and grid scrolling do less
+  work per tile.
+- Exact duplicate and similar-photo scans run across multiple worker threads,
+  and duplicate scans compare a short prefix before hashing large files with the
+  same size.
+- Theme watching checks file timestamps before re-reading theme files and only
+  updates changed watches, cutting idle wakeups.
+
+### Fixed
+
+- Fixed a main-thread CPU slowdown introduced in 1.21.0 where indexing a large
+  library repeatedly recomputed file actions and pairing for hidden views.
+- Cancelled video seek-preview decoders are stopped together and waited on
+  cleanly when switching videos on a busy system.
+
 ## 1.21.0
 
 ### Added

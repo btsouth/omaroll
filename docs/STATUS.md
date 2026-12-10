@@ -2,14 +2,22 @@
 
 ## Latest release
 
-[Omaroll 1.21.0](https://github.com/btsouth/omaroll/releases/tag/v1.21.0), dated
-3 December 2026. See the [changelog](../CHANGELOG.md#1210) for what it includes.
+[Omaroll 1.21.1](https://github.com/btsouth/omaroll/releases/tag/v1.21.1), dated
+9 December 2026. See the [changelog](../CHANGELOG.md#1211) for what it includes.
 
 The release provides x86_64 and aarch64 Arch packages, a source archive and
 PKGBUILD, with checksums and signed build provenance. Installation and
 verification commands are in the [README](../README.md#install-or-update).
 
 ## Current work
+
+Version 1.21.1 fixes the 1.21.0 indexing main-thread CPU regression, reads
+JPEG, WebP, TIFF, MP4, MOV, MKV and WebM metadata in-process with `magick` and
+`ffprobe` fallbacks, speeds up library scanning and folder filtering,
+parallelizes duplicate and similarity scans, and cuts idle theme polling work.
+It was built and tested in CI against Omarchy stable, Arch and aarch64 with
+ASan/UBSan, TSan, fuzzing and offscreen renders, and measured on a 10,000-file
+benchmark library; physical desktop presentation and audio were not re-checked.
 
 Version 1.20.1 fixes two security issues, keeps pictures saved over by an
 editor in their albums and tags, and fixes keyboard and delete bugs. Version
