@@ -6,6 +6,8 @@
 
 #include <atomic>
 
+struct stat;
+
 // Produces and caches thumbnails on disk.
 //
 // The cache key includes the rendered pixel size, not just the file identity,
@@ -68,8 +70,10 @@ private:
                                           int seekPercent, Cancellation cancelled);
   // A tile from before the current cache key, still valid for the file now.
   [[nodiscard]] static QString legacyTile(const QString& path, const QString& renderPath,
-                                          const QSize& pixelSize, int seekPercent);
+                                          const QSize& pixelSize, int seekPercent,
+                                          const struct stat* sourceInfo = nullptr);
   [[nodiscard]] static QSize pixelSizeFor(const QSize& logicalSize, qreal devicePixelRatio);
   [[nodiscard]] static QString cacheKey(const QString& path, const QString& renderPath,
-                                        const QSize& pixelSize, int seekPercent);
+                                        const QSize& pixelSize, int seekPercent,
+                                        const struct stat* sourceInfo = nullptr);
 };

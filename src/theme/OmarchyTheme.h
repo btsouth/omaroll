@@ -96,7 +96,9 @@ public:
                                               const QString &configHome);
 
 private:
+  [[nodiscard]] QString statSignature() const;
   [[nodiscard]] QString sourceSignature() const;
+  void pollReload();
   using Values = QHash<QString, QString>;
 
   [[nodiscard]] QString currentRoot() const;
@@ -134,6 +136,7 @@ private:
   bool m_omarchyAvailable = false;
   // What the last reload read, so a directory event about something else
   // (the shell writes clipboard history beside the theme state) costs nothing.
+  QString m_statSignature;
   QString m_sourceSignature;
   QString m_themeName = QStringLiteral("Omaroll Dark");
   QString m_mode = QStringLiteral("dark");

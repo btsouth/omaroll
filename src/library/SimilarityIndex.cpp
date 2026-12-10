@@ -15,13 +15,17 @@
 #include <QPainter>
 #include <QPointer>
 #include <QSet>
+#include <QThread>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <map>
+#include <mutex>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1021,39 +1025,100 @@ void SimilarityIndex::start() {
         }
       }
     }
-    QList<Signature> signatures;
-    signatures.reserve(work.size());
-    int completed = 0;
-    for (const Candidate& candidate : work) {
+    const int total = static_cast<int>(work.size());
+    QList<Signature> signatures(total);
+    std::vector<int> uncached;
+    uncached.reserve(total);
+    std::atomic<int> completed{0};
+    const auto reportProgress = [&](int done) {
+      if (guard && (done == total || done % kProgressBatchSize == 0)) {
+        QMetaObject::invokeMethod(
+            guard.data(),
+            [guard, generation, done] {
+              if (guard && guard->m_generation == generation && guard->m_active) {
+                guard->setProgress(std::max(guard->m_completed, done), guard->m_total);
+              }
+            },
+            Qt::QueuedConnection);
+      }
+    };
+
+    for (int index = 0; index < total; ++index) {
       if (cancel->load()) {
         return result;
       }
-      Signature signature = result.cache.value(candidate.path);
-      if (!signature.valid || signature.bytes != candidate.bytes ||
-          signature.modified != candidate.modified) {
-        signature = signatureOf(candidate.path, cancel.get());
+      const Candidate& candidate = work.at(index);
+      const auto cached = result.cache.constFind(candidate.path);
+      if (cached != result.cache.cend() && cached->valid && cached->bytes == candidate.bytes &&
+          cached->modified == candidate.modified) {
+        signatures[index] = cached.value();
+        reportProgress(completed.fetch_add(1, std::memory_order_relaxed) + 1);
+      } else {
+        uncached.push_back(index);
+      }
+    }
+
+    if (!uncached.empty() && !cancel->load()) {
+      const int workers = std::clamp(
+          std::min(static_cast<int>(uncached.size()), QThread::idealThreadCount()), 1, 6);
+      // Camera RAW previews can fall back to half-size demosaics; serialize
+      // RAW reads so concurrent workers keep the same memory ceiling.
+      std::mutex rawMutex;
+      const auto decodeOne = [&](int index) {
+        const Candidate& candidate = work.at(index);
+        Signature signature;
+        if (CameraRaw::isRawFile(candidate.path)) {
+          std::scoped_lock lock(rawMutex);
+          signature = signatureOf(candidate.path, cancel.get());
+        } else {
+          signature = signatureOf(candidate.path, cancel.get());
+        }
         signature.bytes = candidate.bytes;
         signature.modified = candidate.modified;
-        ++result.decoded;
         const QFileInfo current(candidate.path);
         if (!current.isFile() || current.size() != candidate.bytes ||
             current.lastModified().toMSecsSinceEpoch() != candidate.modified) {
           signature.valid = false;
         }
-        if (signature.valid) {
-          result.cache.insert(candidate.path, signature);
+        signatures[index] = std::move(signature);
+      };
+
+      if (workers == 1) {
+        for (int index : uncached) {
+          if (cancel->load()) return result;
+          decodeOne(index);
+          ++result.decoded;
+          reportProgress(completed.fetch_add(1, std::memory_order_relaxed) + 1);
+        }
+      } else {
+        std::atomic<size_t> next{0};
+        std::atomic<int> decodedCount{0};
+        std::vector<std::thread> threads;
+        threads.reserve(static_cast<size_t>(workers));
+        for (int w = 0; w < workers; ++w) {
+          threads.emplace_back([&] {
+            while (!cancel->load()) {
+              const size_t i = next.fetch_add(1, std::memory_order_relaxed);
+              if (i >= uncached.size()) break;
+              decodeOne(uncached[i]);
+              if (cancel->load()) break;
+              decodedCount.fetch_add(1, std::memory_order_relaxed);
+              reportProgress(completed.fetch_add(1, std::memory_order_relaxed) + 1);
+            }
+          });
+        }
+        for (std::thread& thread : threads) thread.join();
+        if (cancel->load()) return result;
+        result.decoded = decodedCount.load(std::memory_order_relaxed);
+      }
+
+      for (int index : uncached) {
+        const Candidate& candidate = work.at(index);
+        if (signatures[index].valid) {
+          result.cache.insert(candidate.path, signatures[index]);
         } else {
           result.cache.remove(candidate.path);
         }
-      }
-      signatures.append(signature);
-      ++completed;
-      if (guard && (completed == work.size() || completed % kProgressBatchSize == 0)) {
-        QMetaObject::invokeMethod(guard.data(), [guard, generation, completed] {
-          if (guard && guard->m_generation == generation && guard->m_active) {
-            guard->setProgress(completed, guard->m_total);
-          }
-        }, Qt::QueuedConnection);
       }
     }
 

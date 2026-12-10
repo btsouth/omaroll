@@ -10,17 +10,38 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QSet>
+#include <QThread>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
+#include <vector>
 
 namespace {
 
 constexpr qint64 kHashChunkBytes = 1024LL * 1024;
+constexpr qint64 kPrefixHashBytes = 64LL * 1024;
 constexpr int kProgressBatchSize = 32;
 constexpr quint32 kCacheMagic = 0x4f444931; // ODI1
 constexpr quint16 kCacheVersion = 1;
 constexpr qint64 kMaximumCacheBytes = 16LL * 1024 * 1024;
+
+QByteArray hashPrefix(const QString& path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return {};
+  }
+  const QByteArray chunk = file.read(kPrefixHashBytes);
+  if (chunk.isEmpty() && file.error() != QFileDevice::NoError) {
+    return {};
+  }
+  return QCryptographicHash::hash(chunk, QCryptographicHash::Sha256);
+}
+
+int workerThreadCount(int taskCount) {
+  return std::clamp(std::min(taskCount, QThread::idealThreadCount()), 1, 6);
+}
 
 } // namespace
 
@@ -261,45 +282,169 @@ void DuplicateIndex::start() {
         }
       }
     }
-    QHash<QString, QList<QString>> contentGroups;
-    int completed = 0;
+    const int total = static_cast<int>(work.size());
+    std::vector<QByteArray> digests(total);
+    std::vector<bool> fromCache(total, false);
+    std::vector<int> uncached;
+    uncached.reserve(total);
+    QHash<qint64, QList<int>> bySize;
+    bySize.reserve(total);
 
-    for (const Candidate& candidate : work) {
-      if (cancel->load()) {
-        return result;
-      }
-
-      QByteArray digest;
-      const auto cached = result.cache.constFind(candidate.path);
-      if (cached != result.cache.cend() && cached->bytes == candidate.bytes &&
-          cached->modified == candidate.modified) {
-        digest = cached->digest;
-      } else {
-        digest = hashFile(candidate, cancel.get());
-        ++result.hashed;
-      }
-      if (cancel->load()) {
-        return result;
-      }
-      if (digest.isEmpty()) {
-        result.cache.remove(candidate.path);
-      } else {
-        result.cache.insert(candidate.path, {candidate.bytes, candidate.modified, digest});
-        const QString key = QString::number(candidate.bytes) + QLatin1Char(':') +
-                            QString::fromLatin1(digest.toHex());
-        contentGroups[key].append(candidate.path);
-      }
-
-      ++completed;
-      if (guard && (completed == work.size() || completed % kProgressBatchSize == 0)) {
+    std::atomic<int> completed{0};
+    const auto reportProgress = [&](int done) {
+      if (guard && (done == total || done % kProgressBatchSize == 0)) {
         QMetaObject::invokeMethod(
             guard.data(),
-            [guard, generation, completed] {
+            [guard, generation, done] {
               if (guard && guard->m_generation == generation && guard->m_active) {
-                guard->setProgress(completed, guard->m_total);
+                guard->setProgress(std::max(guard->m_completed, done), guard->m_total);
               }
             },
             Qt::QueuedConnection);
+      }
+    };
+
+    for (int index = 0; index < total; ++index) {
+      const Candidate& candidate = work.at(index);
+      bySize[candidate.bytes].append(index);
+      const auto cached = result.cache.constFind(candidate.path);
+      if (cached != result.cache.cend() && cached->bytes == candidate.bytes &&
+          cached->modified == candidate.modified) {
+        digests[index] = cached->digest;
+        fromCache[index] = true;
+        reportProgress(completed.fetch_add(1, std::memory_order_relaxed) + 1);
+      } else {
+        uncached.push_back(index);
+      }
+    }
+
+    // For large equal-size groups with uncached files, compare a 64 KiB prefix
+    // first so non-duplicates never read the rest of a multi-megabyte file.
+    std::vector<int> prefixCandidates;
+    for (auto it = bySize.cbegin(); it != bySize.cend(); ++it) {
+      if (it.key() <= kPrefixHashBytes || it.value().size() < 2) {
+        continue;
+      }
+      const bool anyUncached = std::any_of(it.value().cbegin(), it.value().cend(),
+                                           [&](int idx) { return !fromCache[idx]; });
+      if (anyUncached) {
+        for (int idx : it.value()) prefixCandidates.push_back(idx);
+      }
+    }
+
+    // Warm OpenSSL's SHA-256 provider once on the calling thread before any
+    // worker threads start so libcrypto's one-time table initialization never
+    // runs concurrently across workers.
+    if (!prefixCandidates.empty() || !uncached.empty()) {
+      static const bool sha256Ready = [] {
+        (void)QCryptographicHash::hash(QByteArrayView(), QCryptographicHash::Sha256);
+        return true;
+      }();
+      (void)sha256Ready;
+    }
+
+    std::vector<bool> skipFullHash(total, false);
+    if (!prefixCandidates.empty() && !cancel->load()) {
+      std::vector<QByteArray> prefixes(prefixCandidates.size());
+      const int workers = workerThreadCount(static_cast<int>(prefixCandidates.size()));
+      if (workers == 1) {
+        for (size_t i = 0; i < prefixCandidates.size(); ++i) {
+          if (cancel->load()) return result;
+          prefixes[i] = hashPrefix(work.at(prefixCandidates[i]).path);
+        }
+      } else {
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> threads;
+        threads.reserve(static_cast<size_t>(workers));
+        for (int w = 0; w < workers; ++w) {
+          threads.emplace_back([&] {
+            while (!cancel->load()) {
+              const size_t i = next.fetch_add(1, std::memory_order_relaxed);
+              if (i >= prefixCandidates.size()) break;
+              prefixes[i] = hashPrefix(work.at(prefixCandidates[i]).path);
+            }
+          });
+        }
+        for (std::thread& thread : threads) thread.join();
+      }
+      if (cancel->load()) return result;
+
+      QHash<QByteArray, int> prefixCounts;
+      prefixCounts.reserve(static_cast<qsizetype>(prefixCandidates.size()));
+      for (size_t i = 0; i < prefixCandidates.size(); ++i) {
+        if (!prefixes[i].isEmpty()) {
+          const QByteArray key =
+              QByteArray::number(work.at(prefixCandidates[i]).bytes) + ':' + prefixes[i];
+          ++prefixCounts[key];
+        }
+      }
+      for (size_t i = 0; i < prefixCandidates.size(); ++i) {
+        const int idx = prefixCandidates[i];
+        if (fromCache[idx] || prefixes[i].isEmpty()) continue;
+        const QByteArray key = QByteArray::number(work.at(idx).bytes) + ':' + prefixes[i];
+        if (prefixCounts.value(key) < 2) {
+          skipFullHash[idx] = true;
+          reportProgress(completed.fetch_add(1, std::memory_order_relaxed) + 1);
+        }
+      }
+    }
+
+    std::vector<int> fullHashIndices;
+    fullHashIndices.reserve(uncached.size());
+    for (int idx : uncached) {
+      if (!skipFullHash[idx]) {
+        fullHashIndices.push_back(idx);
+      }
+    }
+
+    if (!fullHashIndices.empty() && !cancel->load()) {
+      std::atomic<int> hashedCount{0};
+      const int workers = workerThreadCount(static_cast<int>(fullHashIndices.size()));
+      if (workers == 1) {
+        for (int idx : fullHashIndices) {
+          if (cancel->load()) return result;
+          digests[idx] = hashFile(work.at(idx), cancel.get());
+          hashedCount.fetch_add(1, std::memory_order_relaxed);
+          reportProgress(completed.fetch_add(1, std::memory_order_relaxed) + 1);
+        }
+      } else {
+        std::atomic<size_t> next{0};
+        std::vector<std::thread> threads;
+        threads.reserve(static_cast<size_t>(workers));
+        for (int w = 0; w < workers; ++w) {
+          threads.emplace_back([&] {
+            while (!cancel->load()) {
+              const size_t i = next.fetch_add(1, std::memory_order_relaxed);
+              if (i >= fullHashIndices.size()) break;
+              const int idx = fullHashIndices[i];
+              digests[idx] = hashFile(work.at(idx), cancel.get());
+              if (cancel->load()) break;
+              hashedCount.fetch_add(1, std::memory_order_relaxed);
+              reportProgress(completed.fetch_add(1, std::memory_order_relaxed) + 1);
+            }
+          });
+        }
+        for (std::thread& thread : threads) thread.join();
+      }
+      if (cancel->load()) return result;
+      result.hashed = hashedCount.load(std::memory_order_relaxed);
+    }
+
+    QHash<QString, QList<QString>> contentGroups;
+    for (int index = 0; index < total; ++index) {
+      const Candidate& candidate = work.at(index);
+      const QByteArray& digest = digests[index];
+      if (digest.isEmpty()) {
+        if (!skipFullHash[index]) {
+          result.cache.remove(candidate.path);
+        }
+      } else {
+        if (!fromCache[index]) {
+          result.cache.insert(candidate.path, {candidate.bytes, candidate.modified, digest});
+        }
+        const QString key = QString::number(candidate.bytes) + QLatin1Char(':') +
+                            QString::fromLatin1(digest.toHex());
+        contentGroups[key].append(candidate.path);
       }
     }
 

@@ -18797,6 +18797,53 @@ private slots:
     QCOMPARE(filter.rowCount(), 4);
   }
 
+  void duplicateIndexSkipsFullHashWhenPrefixDiffers() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto profile = scratchProfile(dir);
+    const QString root = dir.filePath(QStringLiteral("library"));
+    QVERIFY(QDir().mkpath(root));
+    const QList<QByteArray> envNames = {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR",
+                                        "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
+                                        "OMARCHY_SCREENRECORD_DIR"};
+    QHash<QByteArray, QByteArray> savedEnv;
+    for (const QByteArray& name : envNames) {
+      savedEnv.insert(name, qgetenv(name.constData()));
+      QVERIFY(qputenv(name.constData(), root.toUtf8()));
+    }
+    const auto restoreEnv = qScopeGuard([&savedEnv] {
+      for (auto it = savedEnv.cbegin(); it != savedEnv.cend(); ++it) {
+        if (it.value().isEmpty()) qunsetenv(it.key().constData());
+        else qputenv(it.key().constData(), it.value());
+      }
+    });
+
+    const QByteArray bodyA(128 * 1024, 'A');
+    QByteArray bodyB = bodyA;
+    bodyB[16] = 'B';
+    QByteArray bodyC = bodyA;
+    bodyC[16] = 'C';
+    writeSmallFile(root + QStringLiteral("/dup1.png"), bodyA);
+    writeSmallFile(root + QStringLiteral("/dup2.png"), bodyA);
+    writeSmallFile(root + QStringLiteral("/diff1.png"), bodyB);
+    writeSmallFile(root + QStringLiteral("/diff2.png"), bodyC);
+
+    AppSettings settings;
+    settings.setScanDownloads(false);
+    CaptureModel model(&settings);
+    QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 4, 5000);
+
+    DuplicateIndex duplicates(&model);
+    duplicates.setActive(true);
+    QTRY_VERIFY_WITH_TIMEOUT(duplicates.ready() && !duplicates.scanning(), 5000);
+    QCOMPARE(duplicates.total(), 4);
+    QCOMPARE(duplicates.completed(), 4);
+    QCOMPARE(duplicates.groupCount(), 1);
+    QCOMPARE(duplicates.duplicateCount(), 2);
+    // Only the two files with a matching 64 KiB prefix needed a full SHA-256 pass.
+    QCOMPARE(duplicates.lastHashed(), 2);
+  }
+
 private:
   // Points settings and backups at a scratch profile for one test.
   [[nodiscard]] QScopeGuard<std::function<void()>> scratchProfile(const QTemporaryDir& dir) {
