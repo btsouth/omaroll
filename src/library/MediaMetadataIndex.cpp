@@ -159,7 +159,9 @@ std::atomic<int> MediaMetadataIndex::s_embeddedReads{0};
 struct MediaMetadataIndex::Probe {
   // Embedded reads only a file's own data, in-process: for files whose date
   // is already known, whose sidecar changed, or without ImageMagick.
-  enum class Kind { Image, Video, Raw, Embedded };
+  // VideoPreflight inspects batches of MP4/MOV/MKV/WebM videos in-process and
+  // hands only unrecognized containers back to ffprobe.
+  enum class Kind { Image, Video, VideoPreflight, Raw, Embedded };
   QList<Candidate> batch;
   Kind kind = Kind::Image;
   // Removed from the library while running: the result is discarded and the
@@ -173,12 +175,13 @@ struct MediaMetadataIndex::Probe {
   // by this probe's worker. Shared read-only with it.
   std::shared_ptr<const QList<std::tuple<int, QString, QString>>> embeddedJobs =
       std::make_shared<const QList<std::tuple<int, QString, QString>>>();
+  Parsed preflightParsed;
   std::unique_ptr<QProcess> process;
   // The process was started, so it has output to read.
   bool launched = false;
   QTimer timeout;
-  // An image probe's first step: the coder each file is read with.
-  QFutureWatcher<QStringList> coders;
+  // An image probe's first step: in-process EXIF/XMP/IPTC parse + coder sniff.
+  QFutureWatcher<ImagePreflight> coders;
   QFutureWatcher<Parsed> parse;
 };
 
@@ -514,7 +517,19 @@ void MediaMetadataIndex::sync() {
       }
 
       bool needsDate = false;
-      if (videos ? !m_videoProgram.isEmpty() : !m_imageProgram.isEmpty() || record.isRaw()) {
+      const auto canReadInProcess = [&record, videos] {
+        const qsizetype slash = record.path.lastIndexOf(QLatin1Char('/'));
+        const qsizetype dot = record.path.lastIndexOf(QLatin1Char('.'));
+        if (dot <= slash || dot + 1 >= record.path.size()) return false;
+        const QString ext = record.path.mid(dot + 1).toLower();
+        if (videos) {
+          return ext == u"mp4" || ext == u"m4v" || ext == u"mov" || ext == u"mkv" || ext == u"webm";
+        }
+        return ext == u"jpg" || ext == u"jpeg" || ext == u"jpe" || ext == u"jfif" ||
+               ext == u"webp" || ext == u"tif" || ext == u"tiff";
+      };
+      if (videos ? (!m_videoProgram.isEmpty() || canReadInProcess())
+                 : (!m_imageProgram.isEmpty() || record.isRaw() || canReadInProcess())) {
         const auto known = m_entries.constFind(record.path);
         if (known != m_entries.cend() && known->modified == record.modified &&
             known->bytes == record.bytes && known->device == record.device &&
@@ -596,10 +611,11 @@ bool MediaMetadataIndex::startProbe() {
   // A copy: the batch grows below.
   const Candidate first = batch.first();
   auto probe = std::make_unique<Probe>();
-  probe->kind = !first.needsDate ? Probe::Kind::Embedded
-                : first.raw      ? Probe::Kind::Raw
-                : first.video    ? Probe::Kind::Video
-                                 : Probe::Kind::Image;
+  probe->kind = !first.needsDate         ? Probe::Kind::Embedded
+                : first.raw              ? Probe::Kind::Raw
+                : first.video            ? (first.videoFallback ? Probe::Kind::Video
+                                                                : Probe::Kind::VideoPreflight)
+                                         : Probe::Kind::Image;
   if (probe->kind == Probe::Kind::Embedded) {
     while (batch.size() < kEmbeddedBatchSize && !m_queue.isEmpty() && !m_queue.first().needsDate) {
       const Candidate candidate = m_queue.takeFirst();
@@ -609,8 +625,18 @@ bool MediaMetadataIndex::startProbe() {
         advanceProgress();
       }
     }
+  } else if (probe->kind == Probe::Kind::VideoPreflight) {
+    while (batch.size() < kImageBatchSize && !m_queue.isEmpty() && m_queue.first().video &&
+           m_queue.first().needsDate && !m_queue.first().videoFallback) {
+      const Candidate candidate = m_queue.takeFirst();
+      if (stillCurrent(candidate)) {
+        batch.append(candidate);
+      } else {
+        advanceProgress();
+      }
+    }
   } else if (probe->kind != Probe::Kind::Video) {
-    // Raws are a few header reads each; images share one ImageMagick run.
+    // Raws are a few header reads each; images share one preflight / ImageMagick run.
     while (batch.size() < kImageBatchSize && !m_queue.isEmpty() && !m_queue.first().video &&
            m_queue.first().needsDate && m_queue.first().raw == first.raw) {
       const Candidate candidate = m_queue.takeFirst();
@@ -639,6 +665,47 @@ bool MediaMetadataIndex::startProbe() {
       if (candidate.needsEmbedded) jobs.append({index, candidate.path, candidate.sidecar});
     }
     raw->embeddedJobs = std::make_shared<const QList<std::tuple<int, QString, QString>>>(std::move(jobs));
+  }
+
+  if (raw->kind == Probe::Kind::VideoPreflight) {
+    struct VideoJob {
+      int index = 0;
+      QString path;
+      QString sidecar;
+      bool needsEmbedded = false;
+    };
+    QList<VideoJob> videoJobs;
+    videoJobs.reserve(raw->batch.size());
+    for (int index = 0; index < raw->batch.size(); ++index) {
+      const Candidate& candidate = raw->batch.at(index);
+      videoJobs.append({index, candidate.path, candidate.sidecar, candidate.needsEmbedded});
+    }
+    const auto stopping = m_stopping;
+    const auto stop = raw->stop;
+    raw->parse.setFuture(QtConcurrent::run(&m_pool, [videoJobs = std::move(videoJobs), stopping, stop] {
+      lowerThisThread();
+      Parsed parsed;
+      for (const VideoJob& job : videoJobs) {
+        if (stopping->load() || stop->load()) break;
+        const EmbeddedMetadata::VideoDetails video = EmbeddedMetadata::readVideoDetails(job.path);
+        if (video.handled) {
+          Details details;
+          details.captured = isoDate(video.creationDate);
+          if (!details.captured.isValid()) details.captured = isoDate(video.creationTime);
+          details.camera = cameraName(video.make, video.model);
+          parsed.results.insert(job.index, std::move(details));
+          parsed.completed.insert(job.index);
+          if (job.needsEmbedded) {
+            parsed.embedded.insert(job.index, bounded(readEmbedded(job.path, job.sidecar)));
+          }
+        } else {
+          parsed.videoFallbackIndices.append(job.index);
+        }
+      }
+      return parsed;
+    }));
+    m_probes.push_back(std::move(probe));
+    return true;
   }
 
   if (raw->kind == Probe::Kind::Raw || raw->kind == Probe::Kind::Embedded) {
@@ -694,43 +761,92 @@ bool MediaMetadataIndex::startProbe() {
     return true;
   }
 
-  // ImageMagick is told which coder reads each file. That takes a look at
-  // the file's first bytes, on a worker; the process starts when it is back.
+  // Preflight reads JPEG/WebP/TIFF EXIF+XMP+IPTC in-process in a single open;
+  // only formats that need ImageMagick get a coder for the external batch.
   raw->timeout.setInterval(kImageBatchTimeoutMs);
-  connect(&raw->coders, &QFutureWatcher<QStringList>::finished, this, [this, raw] {
+  connect(&raw->coders, &QFutureWatcher<ImagePreflight>::finished, this, [this, raw] {
     QMetaObject::invokeMethod(
         this, [this, raw] { startImageProcess(raw, raw->coders.future().result()); },
         Qt::QueuedConnection);
   });
-  QStringList paths;
-  for (const Candidate& candidate : std::as_const(raw->batch)) paths.append(candidate.path);
-  raw->coders.setFuture(QtConcurrent::run(&m_pool, [paths, stopping = m_stopping, stop = raw->stop] {
-    lowerThisThread();
-    QStringList coders;
-    coders.reserve(paths.size());
-    for (const QString& path : paths) {
-      if (stopping->load() || stop->load()) break;
-      coders.append(MagickProbe::coderFor(path, CaptureScanner::mediaSuffix(path)));
-    }
-    return coders;
-  }));
+  struct ImageJob {
+    int index = 0;
+    QString path;
+    QString sidecar;
+    bool needsEmbedded = false;
+  };
+  QList<ImageJob> imageJobs;
+  imageJobs.reserve(raw->batch.size());
+  for (int index = 0; index < raw->batch.size(); ++index) {
+    const Candidate& candidate = raw->batch.at(index);
+    imageJobs.append({index, candidate.path, candidate.sidecar, candidate.needsEmbedded});
+  }
+  const bool hasMagick = !m_imageProgram.isEmpty();
+  raw->coders.setFuture(QtConcurrent::run(
+      &m_pool, [imageJobs = std::move(imageJobs), hasMagick, stopping = m_stopping, stop = raw->stop] {
+        lowerThisThread();
+        ImagePreflight out;
+        out.coders.reserve(imageJobs.size());
+        for (const ImageJob& job : imageJobs) {
+          if (stopping->load() || stop->load()) break;
+          const QString named = MagickProbe::coderForSuffix(CaptureScanner::mediaSuffix(job.path));
+          if (named.isEmpty()) {
+            out.coders.append(QString());
+            continue;
+          }
+          const EmbeddedMetadata::ImageHeader header =
+              EmbeddedMetadata::readImageHeader(job.path, job.sidecar, job.needsEmbedded);
+          if (header.exif.handled) {
+            Details details;
+            details.captured = parseExifDate(header.exif.dateTimeOriginal);
+            if (!details.captured.isValid()) {
+              details.captured = parseExifDate(header.exif.dateTimeDigitized);
+            }
+            details.camera = cameraName(header.exif.make, header.exif.model);
+            details.lens = cleanValue(header.exif.lens).simplified();
+            out.parsed.results.insert(job.index, std::move(details));
+            out.parsed.completed.insert(job.index);
+            if (job.needsEmbedded) {
+#ifdef OMAROLL_TESTING
+              MediaMetadataIndex::s_embeddedReads.fetch_add(1);
+              if (QThread::isMainThread()) MediaMetadataIndex::s_embeddedReadsOnWindowThread.fetch_add(1);
+#endif
+              out.parsed.embedded.insert(job.index, bounded(header.embedded));
+            }
+            out.coders.append(QString());
+            continue;
+          }
+          if (!hasMagick || !header.openedRegular) {
+            out.coders.append(QString());
+            continue;
+          }
+          const QString content = MagickProbe::coderForContent(header.head);
+          if (content.isEmpty()) {
+            out.coders.append(named);
+          } else {
+            const auto heif = [](const QString& c) { return c == u"heic" || c == u"avif"; };
+            out.coders.append(heif(content) && heif(named) ? named : content);
+          }
+        }
+        return out;
+      }));
   m_probes.push_back(std::move(probe));
   return true;
 }
 
-void MediaMetadataIndex::startImageProcess(Probe* probe, const QStringList& coders) {
+void MediaMetadataIndex::startImageProcess(Probe* probe, const ImagePreflight& preflight) {
   if (m_stopping->load() || probe->parsing || probe->finished) return;
   if (probe->cancelled) {
     finishProbe(probe, {});
     return;
   }
+  probe->preflightParsed = preflight.parsed;
   QStringList arguments = {QStringLiteral("identify"), QStringLiteral("-ping"),
                            QStringLiteral("-quiet")};
   bool any = false;
   for (int index = 0; index < probe->batch.size(); ++index) {
-    // A file with no coder is left out, and so counts as one that could not
-    // be read: it is not asked again until it changes.
-    const QString coder = coders.value(index);
+    // A file handled in-process or with no coder is left out of ImageMagick.
+    const QString coder = preflight.coders.value(index);
     if (coder.isEmpty()) continue;
     any = true;
     arguments.append({QStringLiteral("-format"),
@@ -742,7 +858,15 @@ void MediaMetadataIndex::startImageProcess(Probe* probe, const QStringList& code
                       MagickProbe::argument(coder, probe->batch.at(index).path)});
   }
   if (!any) {
-    processFinished(probe, false);
+    const bool pendingEmbedded = std::any_of(
+        probe->embeddedJobs->cbegin(), probe->embeddedJobs->cend(), [&](const auto& job) {
+          return !probe->preflightParsed.embedded.contains(std::get<0>(job));
+        });
+    if (!pendingEmbedded) {
+      finishProbe(probe, probe->preflightParsed);
+    } else {
+      processFinished(probe, false);
+    }
     return;
   }
   probe->process->setArguments(arguments);
@@ -772,30 +896,39 @@ void MediaMetadataIndex::processFinished(Probe* probe, bool successful) {
   }
   const bool video = probe->kind == Probe::Kind::Video;
   const auto jobs = probe->embeddedJobs;
+  const Parsed preflight = std::move(probe->preflightParsed);
   const auto stopping = m_stopping;
   const auto stop = probe->stop;
   // Only the copy of the output crosses to the worker.
   tsan::handOver(output.constData());
-  probe->parse.setFuture(QtConcurrent::run(&m_pool, [output, video, successful, jobs, stopping, stop] {
-    tsan::takeOver(output.constData());
-    lowerThisThread();
-    Parsed parsed;
-    if (video) {
-      if (successful) {
-        parsed.results.insert(0, parseVideoDetails(output));
-        parsed.completed.insert(0);
-      }
-    } else {
-      // A batch can fail as a whole and still have read most of its files.
-      parsed.results = parseImageBatch(output, &parsed.completed);
-    }
-    // A file ImageMagick could not read still has its own data read here.
-    for (const auto& [index, path, sidecar] : *jobs) {
-      if (stopping->load() || stop->load()) break;
-      parsed.embedded.insert(index, bounded(readEmbedded(path, sidecar)));
-    }
-    return parsed;
-  }));
+  probe->parse.setFuture(
+      QtConcurrent::run(&m_pool, [output, video, successful, jobs, preflight, stopping, stop] {
+        tsan::takeOver(output.constData());
+        lowerThisThread();
+        Parsed parsed = preflight;
+        if (video) {
+          if (successful) {
+            parsed.results.insert(0, parseVideoDetails(output));
+            parsed.completed.insert(0);
+          }
+        } else {
+          // A batch can fail as a whole and still have read most of its files.
+          QSet<int> magickCompleted;
+          const QHash<int, Details> magickResults = parseImageBatch(output, &magickCompleted);
+          for (auto it = magickResults.cbegin(); it != magickResults.cend(); ++it) {
+            parsed.results.insert(it.key(), it.value());
+          }
+          parsed.completed.unite(magickCompleted);
+        }
+        // A file ImageMagick could not read still has its own data read here,
+        // skipping entries already parsed during in-process preflight.
+        for (const auto& [index, path, sidecar] : *jobs) {
+          if (stopping->load() || stop->load()) break;
+          if (parsed.embedded.contains(index)) continue;
+          parsed.embedded.insert(index, bounded(readEmbedded(path, sidecar)));
+        }
+        return parsed;
+      }));
 }
 
 void MediaMetadataIndex::finishProbe(Probe* probe, const Parsed& parsed) {
@@ -804,9 +937,30 @@ void MediaMetadataIndex::finishProbe(Probe* probe, const Parsed& parsed) {
   probe->timeout.stop();
   if (m_stopping->load()) return;
   if (!probe->cancelled) {
+    int requeued = 0;
+    const QSet<int> fallbackSet(parsed.videoFallbackIndices.cbegin(),
+                                parsed.videoFallbackIndices.cend());
     for (int index = 0; index < probe->batch.size(); ++index) {
       const Candidate& candidate = probe->batch.at(index);
       if (!stillCurrent(candidate)) {
+        continue;
+      }
+      if (probe->kind == Probe::Kind::VideoPreflight && fallbackSet.contains(index)) {
+        if (!m_videoProgram.isEmpty()) {
+          Candidate retry = candidate;
+          retry.videoFallback = true;
+          m_queue.prepend(std::move(retry));
+          ++requeued;
+          continue;
+        }
+        m_failed.insert(candidate.path, identityKey(candidate.modified, candidate.bytes,
+                                                    candidate.device, candidate.inode));
+        if (candidate.needsEmbedded && embeddedStillCurrent(candidate)) {
+          Candidate embedOnly = candidate;
+          embedOnly.needsDate = false;
+          m_queue.prepend(std::move(embedOnly));
+          ++requeued;
+        }
         continue;
       }
       if (probe->kind == Probe::Kind::Embedded) {
@@ -822,7 +976,10 @@ void MediaMetadataIndex::finishProbe(Probe* probe, const Parsed& parsed) {
         adoptEmbedded(candidate, parsed.embedded.value(index));
       }
     }
-    advanceProgress(static_cast<int>(probe->batch.size()));
+    const int settled = static_cast<int>(probe->batch.size()) - requeued;
+    if (settled > 0) {
+      advanceProgress(settled);
+    }
   }
   // Released on the next turn, outside this probe's own signals.
   QTimer::singleShot(0, this, &MediaMetadataIndex::processNext);

@@ -66,6 +66,36 @@ struct Packets {
   QByteArray iptc;
 };
 
+// Camera and capture-time EXIF fields read in-process from JPEG, WebP, or TIFF.
+struct ExifDetails {
+  QString dateTimeOriginal;
+  QString dateTimeDigitized;
+  QString make;
+  QString model;
+  QString lens;
+  // True when the container was recognized and inspected in-process (even if
+  // it held no EXIF tags), so no external probe is needed.
+  bool handled = false;
+};
+
+// Capture-time and camera fields read in-process from MP4/MOV or MKV/WebM.
+struct VideoDetails {
+  QString creationDate;
+  QString creationTime;
+  QString make;
+  QString model;
+  bool handled = false;
+};
+
+// Combined single-open image header inspection used by MediaMetadataIndex.
+struct ImageHeader {
+  ExifDetails exif;
+  Fields embedded;
+  // Leading bytes read during the same open, for coder detection on fallback.
+  QByteArray head;
+  bool openedRegular = false;
+};
+
 // The container walkers. Each takes the start of a file (as much as the
 // caller read) and never reads past it. JPEG: APP1 XMP (extended XMP is
 // ignored) and APP13 Photoshop IRB 0x0404, walking markers up to SOS. PNG:
@@ -78,6 +108,15 @@ struct Packets {
 [[nodiscard]] Packets tiffPackets(const QByteArray& head);
 // Picks the walker from the leading bytes; empty for anything else.
 [[nodiscard]] Packets packets(const QByteArray& head);
+
+// Pure-bytes parsers for unit tests and fuzzing.
+[[nodiscard]] ImageHeader parseImageHeader(const QByteArray& bytes, bool wantEmbedded = true);
+[[nodiscard]] VideoDetails parseVideoDetails(const QByteArray& bytes);
+
+// Single-open non-blocking header readers for MediaMetadataIndex workers.
+[[nodiscard]] ImageHeader readImageHeader(const QString& path, const QString& sidecar,
+                                          bool wantEmbedded);
+[[nodiscard]] VideoDetails readVideoDetails(const QString& path);
 
 // The file's own fields, without a sidecar: XMP, then IPTC. Reads at most
 // what the container needs (a JPEG's markers up to SOS, a PNG's or WebP's

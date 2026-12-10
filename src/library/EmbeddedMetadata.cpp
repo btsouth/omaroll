@@ -4,16 +4,23 @@
 #include "sources/CameraRaw.h"
 #include "sources/CaptureScanner.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QSet>
+#include <QTimeZone>
 #include <QXmlStreamReader>
 #include <QtEndian>
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <fcntl.h>
+#include <limits>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace EmbeddedMetadata {
@@ -37,9 +44,13 @@ constexpr int kMaximumResources = 1000;
 // Capping the output itself would need zlib's own streaming API, a library
 // Omaroll does not link; bounded memory is what matters here.
 constexpr qsizetype kMaximumCompressedPacket = 32 * 1024;
+constexpr qsizetype kMaximumExifText = 256;
+constexpr int kMaximumBoxes = 128;
+constexpr int kMaximumEbmlElements = 256;
 // All the bytes readFile may read from one file.
 constexpr qint64 kFileReadBudget = 3 * kMaximumPacketBytes + 256 * 1024;
 
+const QByteArray kJpegExifPrefix = QByteArrayLiteral("Exif\0\0");
 const QByteArray kJpegXmpPrefix = QByteArrayLiteral("http://ns.adobe.com/xap/1.0/\0");
 const QByteArray kPhotoshopPrefix = QByteArrayLiteral("Photoshop 3.0\0");
 const QByteArray kPngSignature = QByteArrayLiteral("\x89PNG\r\n\x1a\n");
@@ -49,6 +60,7 @@ const QByteArray kPngSignature = QByteArrayLiteral("\x89PNG\r\n\x1a\n");
 class Source {
 public:
   virtual ~Source() = default;
+  virtual qint64 size() const = 0;
   virtual QByteArray read(qint64 offset, qint64 length) = 0;
   // Exactly |length| bytes or nothing.
   QByteArray readExactly(qint64 offset, qint64 length) {
@@ -60,6 +72,7 @@ public:
 class BytesSource final : public Source {
 public:
   explicit BytesSource(const QByteArray& bytes) : m_bytes(bytes) {}
+  qint64 size() const override { return m_bytes.size(); }
   QByteArray read(qint64 offset, qint64 length) override {
     if (offset < 0 || length <= 0 || offset >= m_bytes.size()) return {};
     return m_bytes.mid(offset, qMin<qint64>(length, m_bytes.size() - offset));
@@ -71,7 +84,8 @@ private:
 
 class FileSource final : public Source {
 public:
-  explicit FileSource(QFile& file) : m_file(file) {}
+  explicit FileSource(QFile& file) : m_file(file), m_size(file.size()) {}
+  qint64 size() const override { return m_size; }
   QByteArray read(qint64 offset, qint64 length) override {
     if (offset < 0 || length <= 0 || length > m_budget || !m_file.seek(offset)) return {};
     QByteArray bytes = m_file.read(length);
@@ -81,6 +95,33 @@ public:
 
 private:
   QFile& m_file;
+  qint64 m_size = 0;
+  qint64 m_budget = kFileReadBudget;
+};
+
+class FdSource final : public Source {
+public:
+  FdSource(int fd, qint64 totalSize) : m_fd(fd), m_size(totalSize) {}
+  qint64 size() const override { return m_size; }
+  QByteArray read(qint64 offset, qint64 length) override {
+    if (offset < 0 || length <= 0 || offset >= m_size || length > m_budget) return {};
+    const qint64 want = qMin<qint64>(length, m_size - offset);
+    QByteArray buffer(static_cast<qsizetype>(want), Qt::Uninitialized);
+    qint64 total = 0;
+    while (total < want) {
+      const ssize_t got = ::pread(m_fd, buffer.data() + total,
+                                  static_cast<size_t>(want - total), offset + total);
+      if (got <= 0) break;
+      total += got;
+    }
+    buffer.truncate(static_cast<qsizetype>(total));
+    m_budget -= total;
+    return buffer;
+  }
+
+private:
+  int m_fd = -1;
+  qint64 m_size = 0;
   qint64 m_budget = kFileReadBudget;
 };
 
@@ -90,6 +131,9 @@ quint16 be16(const QByteArray& bytes, qsizetype at) {
 }
 quint32 be32(const QByteArray& bytes, qsizetype at) {
   return at >= 0 && at + 4 <= bytes.size() ? qFromBigEndian<quint32>(bytes.constData() + at) : 0;
+}
+quint64 be64(const QByteArray& bytes, qsizetype at) {
+  return at >= 0 && at + 8 <= bytes.size() ? qFromBigEndian<quint64>(bytes.constData() + at) : 0;
 }
 quint32 le32(const QByteArray& bytes, qsizetype at) {
   return at >= 0 && at + 4 <= bytes.size() ? qFromLittleEndian<quint32>(bytes.constData() + at) : 0;
@@ -666,6 +710,869 @@ QString findSidecar(const QString& path) {
   if (sidecars.isEmpty()) return {};
   const QString name = sidecarName(fileName, raw, shared, sidecars);
   return name.isEmpty() ? QString() : dir.absoluteFilePath(name);
+}
+
+namespace {
+
+bool classicTiffMagic(const QByteArray& head) {
+  if (head.size() < 8) return false;
+  const QByteArray magic = head.left(4);
+  return magic == QByteArrayLiteral("II*\0") || magic == QByteArrayLiteral("MM\0*");
+}
+
+void parseTiffExifFromSource(Source& source, qint64 base, ExifDetails& exif,
+                             Packets* packetsOut = nullptr) {
+  const QByteArray header = source.readExactly(base, 8);
+  if (!classicTiffMagic(header)) return;
+  const bool big = header.startsWith("MM");
+  const auto u16 = [big](const QByteArray& bytes, qsizetype at) {
+    return big ? qFromBigEndian<quint16>(bytes.constData() + at)
+               : qFromLittleEndian<quint16>(bytes.constData() + at);
+  };
+  const auto u32 = [big](const QByteArray& bytes, qsizetype at) {
+    return big ? qFromBigEndian<quint32>(bytes.constData() + at)
+               : qFromLittleEndian<quint32>(bytes.constData() + at);
+  };
+
+  auto readIfd = [&](qint64 offset, bool allowExifPointer, quint32* exifIfdOffset) {
+    if (offset < 8 || offset > source.size() - 2) return;
+    const QByteArray countBytes = source.readExactly(base + offset, 2);
+    if (countBytes.isEmpty()) return;
+    const int count = u16(countBytes, 0);
+    if (count <= 0 || count > kMaximumIfdEntries) return;
+    const qint64 tableSize = qint64(count) * 12;
+    if (offset + 2 > source.size() - tableSize) return;
+    const QByteArray table = source.readExactly(base + offset + 2, tableSize);
+    if (table.isEmpty()) return;
+
+    const auto readAscii = [&](qsizetype at) -> QString {
+      const quint16 type = u16(table, at + 2);
+      const quint32 len = u32(table, at + 4);
+      if (type != 2 || len == 0 || len > quint32(kMaximumExifText)) return {};
+      QByteArray raw;
+      if (len <= 4) {
+        raw = table.mid(at + 8, qsizetype(len));
+      } else {
+        const qint64 valueOffset = qint64(u32(table, at + 8));
+        if (valueOffset < 8 || valueOffset > source.size() - qint64(len)) return {};
+        raw = source.readExactly(base + valueOffset, qint64(len));
+      }
+      const qsizetype nul = raw.indexOf('\0');
+      if (nul >= 0) raw.truncate(nul);
+      return QString::fromUtf8(raw).trimmed();
+    };
+
+    for (int i = 0; i < count; ++i) {
+      const qsizetype at = qsizetype(i) * 12;
+      const quint16 tag = u16(table, at);
+      if (tag == 0x010F && exif.make.isEmpty()) {
+        exif.make = readAscii(at);
+      } else if (tag == 0x0110 && exif.model.isEmpty()) {
+        exif.model = readAscii(at);
+      } else if (tag == 0x9003 && exif.dateTimeOriginal.isEmpty()) {
+        exif.dateTimeOriginal = readAscii(at);
+      } else if (tag == 0x9004 && exif.dateTimeDigitized.isEmpty()) {
+        exif.dateTimeDigitized = readAscii(at);
+      } else if (tag == 0xA434 && exif.lens.isEmpty()) {
+        exif.lens = readAscii(at);
+      } else if (allowExifPointer && tag == 0x8769 && exifIfdOffset) {
+        const quint16 type = u16(table, at + 2);
+        const quint32 len = u32(table, at + 4);
+        if ((type == 4 || type == 13) && len >= 1) {
+          *exifIfdOffset = u32(table, at + 8);
+        }
+      } else if (packetsOut && (tag == 700 || tag == 33723)) {
+        QByteArray& target = tag == 700 ? packetsOut->xmp : packetsOut->iptc;
+        if (!target.isEmpty()) continue;
+        const quint16 type = u16(table, at + 2);
+        int unit = 0;
+        if (type == 1 || type == 7 || (tag == 700 && type == 2)) unit = 1;
+        else if (tag == 33723 && type == 4) unit = 4;
+        if (unit == 0) continue;
+        const quint64 length = quint64(u32(table, at + 4)) * quint64(unit);
+        if (length == 0 || length > quint64(kMaximumPacketBytes)) continue;
+        if (length <= 4) {
+          target = table.mid(at + 8, qsizetype(length));
+        } else {
+          const qint64 valueOffset = qint64(u32(table, at + 8));
+          if (valueOffset >= 8 && valueOffset <= source.size() - qint64(length)) {
+            target = source.readExactly(base + valueOffset, qint64(length));
+          }
+        }
+      }
+    }
+  };
+
+  quint32 exifOffset = 0;
+  readIfd(qint64(u32(header, 4)), true, &exifOffset);
+  if (exifOffset >= 8 && exifOffset < quint64(source.size())) {
+    readIfd(qint64(exifOffset), false, nullptr);
+  }
+}
+
+void parseTiffExifBytes(const QByteArray& tiff, ExifDetails& exif) {
+  BytesSource src(tiff);
+  parseTiffExifFromSource(src, 0, exif);
+}
+
+Fields fieldsFromPackets(const Packets& found) {
+  Fields fields = found.xmp.isEmpty() ? Fields{} : parseXmp(found.xmp);
+  if (!found.iptc.isEmpty()) {
+    const Fields iptc = parseIptc(found.iptc);
+    if (fields.description.isEmpty()) fields.description = iptc.description;
+    if (!fields.hasXmp) fields.keywords = iptc.keywords;
+  }
+  return fields;
+}
+
+ImageHeader walkImageHeader(Source& source, bool wantEmbedded) {
+  ImageHeader result;
+  result.head = source.read(0, 16);
+  if (result.head.size() < 4) return result;
+
+  if (result.head.startsWith(QByteArrayLiteral("\xFF\xD8\xFF"))) {
+    Packets packetsFound;
+    bool gotExif = false;
+    bool hitLimit = true;
+    qint64 at = 2;
+    for (int count = 0; count < kMaximumSegments; ++count) {
+      const QByteArray header = source.read(at, 4);
+      if (header.size() < 2 || quint8(header.at(0)) != 0xFF) {
+        hitLimit = false;
+        break;
+      }
+      const quint8 marker = quint8(header.at(1));
+      if (marker == 0xFF) {
+        ++at;
+        continue;
+      }
+      if (marker == 0xD9 || marker == 0xDA) {
+        hitLimit = false;
+        break;
+      }
+      if (marker == 0x01 || marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7)) {
+        at += 2;
+        continue;
+      }
+      if (header.size() < 4) {
+        hitLimit = false;
+        break;
+      }
+      const quint16 length = be16(header, 2);
+      if (length < 2) {
+        hitLimit = false;
+        break;
+      }
+      const qint64 dataLength = length - 2;
+      if (marker == 0xE1 && (!gotExif || (wantEmbedded && packetsFound.xmp.isEmpty()))) {
+        const QByteArray data = source.readExactly(at + 4, dataLength);
+        if (data.isEmpty() && dataLength > 0) {
+          hitLimit = false;
+          break;
+        }
+        if (!gotExif && data.startsWith(kJpegExifPrefix)) {
+          gotExif = true;
+          parseTiffExifBytes(data.mid(kJpegExifPrefix.size()), result.exif);
+        } else if (wantEmbedded && packetsFound.xmp.isEmpty() && data.startsWith(kJpegXmpPrefix)) {
+          packetsFound.xmp = data.mid(kJpegXmpPrefix.size());
+        }
+      } else if (wantEmbedded && marker == 0xED && packetsFound.iptc.isEmpty()) {
+        const QByteArray data = source.readExactly(at + 4, dataLength);
+        if (data.isEmpty() && dataLength > 0) {
+          hitLimit = false;
+          break;
+        }
+        if (data.startsWith(kPhotoshopPrefix)) {
+          packetsFound.iptc = iptcResource(data.mid(kPhotoshopPrefix.size()));
+        }
+      }
+      at += 2 + length;
+      if (gotExif && !wantEmbedded) {
+        hitLimit = false;
+        break;
+      }
+    }
+    if (!hitLimit || gotExif) {
+      result.exif.handled = true;
+    }
+    if (wantEmbedded) result.embedded = fieldsFromPackets(packetsFound);
+    return result;
+  }
+
+  if (result.head.size() >= 12 && result.head.startsWith("RIFF") &&
+      result.head.mid(8, 4) == "WEBP") {
+    Packets packetsFound;
+    bool gotExif = false;
+    qint64 at = 12;
+    for (int count = 0; count < kMaximumSegments; ++count) {
+      const QByteArray chunk = source.readExactly(at, 8);
+      if (chunk.isEmpty()) break;
+      const qint64 length = le32(chunk, 4);
+      if (chunk.startsWith("EXIF") && !gotExif) {
+        if (length > kMaximumPacketBytes) {
+          return result;
+        }
+        gotExif = true;
+        if (length > 0) {
+          const QByteArray data = source.readExactly(at + 8, length);
+          if (data.isEmpty()) {
+            return result;
+          }
+          const QByteArray tiff =
+              data.startsWith(kJpegExifPrefix) ? data.mid(kJpegExifPrefix.size()) : data;
+          parseTiffExifBytes(tiff, result.exif);
+        }
+      } else if (wantEmbedded && chunk.startsWith("XMP ") && packetsFound.xmp.isEmpty()) {
+        if (length > 0 && length <= kMaximumPacketBytes) {
+          packetsFound.xmp = source.readExactly(at + 8, length);
+        }
+      }
+      const qint64 step = 8 + length + (length & 1);
+      if (step <= 0 || at > source.size() - step) break;
+      at += step;
+      if (gotExif && (!wantEmbedded || !packetsFound.xmp.isEmpty())) break;
+    }
+    result.exif.handled = true;
+    if (wantEmbedded) result.embedded = fieldsFromPackets(packetsFound);
+    return result;
+  }
+
+  if (classicTiffMagic(result.head)) {
+    Packets packetsFound;
+    parseTiffExifFromSource(source, 0, result.exif, wantEmbedded ? &packetsFound : nullptr);
+    result.exif.handled = true;
+    if (wantEmbedded) result.embedded = fieldsFromPackets(packetsFound);
+    return result;
+  }
+
+  return result;
+}
+
+QString formatIsoUtcSeconds(qint64 unixSeconds) {
+  // Reject unset or out-of-range container timestamps (before 1970 or past 2100).
+  if (unixSeconds <= 0 || unixSeconds > 4102444800LL) return {};
+  return QDateTime::fromSecsSinceEpoch(unixSeconds, QTimeZone::utc()).toString(Qt::ISODate);
+}
+
+QString readBoxTextData(const QByteArray& ilstItem) {
+  // Walk children of an ilst item to find its "data" atom (type 1 = UTF-8).
+  qsizetype at = 0;
+  for (int i = 0; i < 16 && at + 8 <= ilstItem.size(); ++i) {
+    const quint32 size = be32(ilstItem, at);
+    if (size < 8 || at + qsizetype(size) > ilstItem.size()) break;
+    if (ilstItem.mid(at + 4, 4) == "data" && size >= 16) {
+      const quint32 dataType = be32(ilstItem, at + 8) & 0x00FFFFFFu;
+      if (dataType == 1 || dataType == 0) {
+        const qsizetype textLen = qMin<qsizetype>(qsizetype(size) - 16, kMaximumExifText);
+        QByteArray raw = ilstItem.mid(at + 16, textLen);
+        const qsizetype nul = raw.indexOf('\0');
+        if (nul >= 0) raw.truncate(nul);
+        return QString::fromUtf8(raw).trimmed();
+      }
+    }
+    at += qsizetype(size);
+  }
+  return {};
+}
+
+void parseMp4Meta(const QByteArray& metaBytes, VideoDetails& out) {
+  // A meta box may be a FullBox (4-byte version/flags header) or a plain box
+  // (QuickTime). Check whether offset 4 holds a plausible child box header.
+  qsizetype start = 0;
+  if (metaBytes.size() >= 12) {
+    const QByteArray at4Type = metaBytes.mid(8, 4);
+    const QByteArray at0Type = metaBytes.mid(4, 4);
+    const auto isMetaChild = [](const QByteArray& t) {
+      return t == "hdlr" || t == "keys" || t == "ilst";
+    };
+    if (isMetaChild(at4Type)) start = 4;
+    else if (isMetaChild(at0Type)) start = 0;
+    else start = 4;
+  }
+
+  QStringList keys;
+  QByteArray ilst;
+  qsizetype at = start;
+  for (int i = 0; i < kMaximumBoxes && at + 8 <= metaBytes.size(); ++i) {
+    const quint32 size = be32(metaBytes, at);
+    if (size < 8 || at + qsizetype(size) > metaBytes.size()) break;
+    const QByteArray type = metaBytes.mid(at + 4, 4);
+    if (type == "keys" && size >= 16) {
+      const quint32 count = qMin<quint32>(be32(metaBytes, at + 12), 256);
+      qsizetype pos = at + 16;
+      const qsizetype end = at + qsizetype(size);
+      for (quint32 k = 0; k < count && pos + 8 <= end; ++k) {
+        const quint32 ksize = be32(metaBytes, pos);
+        if (ksize < 8 || pos + qsizetype(ksize) > end) break;
+        const qsizetype nameLen = qMin<qsizetype>(qsizetype(ksize) - 8, 128);
+        keys.append(QString::fromLatin1(metaBytes.mid(pos + 8, nameLen)));
+        pos += qsizetype(ksize);
+      }
+    } else if (type == "ilst") {
+      ilst = metaBytes.mid(at + 8, qsizetype(size) - 8);
+    }
+    at += qsizetype(size);
+  }
+
+  if (ilst.isEmpty()) return;
+  qsizetype pos = 0;
+  for (int i = 0; i < kMaximumBoxes && pos + 8 <= ilst.size(); ++i) {
+    const quint32 size = be32(ilst, pos);
+    if (size < 8 || pos + qsizetype(size) > ilst.size()) break;
+    const QByteArray tag = ilst.mid(pos + 4, 4);
+    const QByteArray payload = ilst.mid(pos + 8, qsizetype(size) - 8);
+    const quint32 keyIndex = be32(ilst, pos + 4);
+    if (!keys.isEmpty() && keyIndex >= 1 && keyIndex <= quint32(keys.size())) {
+      const QString& keyName = keys.at(int(keyIndex - 1));
+      if (keyName == u"com.apple.quicktime.creationdate" && out.creationDate.isEmpty()) {
+        out.creationDate = readBoxTextData(payload);
+      } else if (keyName == u"com.apple.quicktime.make" && out.make.isEmpty()) {
+        out.make = readBoxTextData(payload);
+      } else if (keyName == u"com.apple.quicktime.model" && out.model.isEmpty()) {
+        out.model = readBoxTextData(payload);
+      }
+    } else if (tag == QByteArrayLiteral("\xA9""mak") && out.make.isEmpty()) {
+      out.make = readBoxTextData(payload);
+    } else if (tag == QByteArrayLiteral("\xA9""mod") && out.model.isEmpty()) {
+      out.model = readBoxTextData(payload);
+    }
+    pos += qsizetype(size);
+  }
+}
+
+bool readIsoBoxHeader(Source& source, qint64 offset, qint64 end, QByteArray* typeOut,
+                      qint64* payloadStart, qint64* boxEnd) {
+  if (offset < 0 || offset > end - 8) return false;
+  const QByteArray hdr = source.readExactly(offset, 8);
+  if (hdr.isEmpty()) return false;
+  quint64 size = be32(hdr, 0);
+  qint64 headerLen = 8;
+  if (size == 1) {
+    if (offset > end - 16) return false;
+    const QByteArray ext = source.readExactly(offset + 8, 8);
+    if (ext.isEmpty()) return false;
+    size = be64(ext, 0);
+    headerLen = 16;
+  } else if (size == 0) {
+    size = quint64(end - offset);
+  }
+  if (size < quint64(headerLen) || size > quint64(end - offset)) return false;
+  *typeOut = hdr.mid(4, 4);
+  *payloadStart = offset + headerLen;
+  *boxEnd = offset + qint64(size);
+  return true;
+}
+
+QString readMp4CreationTime(Source& source, qint64 start, qint64 end) {
+  // mvhd / mdhd: version(1), flags(3), creation_time (4 bytes for v0, 8 for v1)
+  const qint64 len = end - start;
+  if (len < 12) return {};
+  const QByteArray bytes = source.readExactly(start, qMin<qint64>(len, 16));
+  if (bytes.size() < 8) return {};
+  const quint8 version = quint8(bytes.at(0));
+  constexpr quint64 kMacEpochOffset = 2082844800ULL;
+  quint64 raw = 0;
+  if (version == 0 && bytes.size() >= 8) {
+    raw = be32(bytes, 4);
+  } else if (version == 1 && bytes.size() >= 12) {
+    raw = be64(bytes, 4);
+  } else {
+    return {};
+  }
+  if (raw == 0) return {};
+  const quint64 unixSec = raw >= kMacEpochOffset ? raw - kMacEpochOffset : raw;
+  if (unixSec == 0 || unixSec > 4102444800ULL) return {};
+  return formatIsoUtcSeconds(qint64(unixSec));
+}
+
+QString readQuickTimeUdtaText(Source& source, qint64 payload, qint64 end) {
+  const qint64 len = end - payload;
+  if (len < 4) return {};
+  const QByteArray bytes =
+      source.readExactly(payload, qMin<qint64>(len, 4 + kMaximumExifText));
+  if (bytes.size() < 4) return {};
+  // Some writers wrap the text in a child "data" atom; QuickTime international
+  // text atoms use a 2-byte big-endian byte length, 2-byte language code, then
+  // the string bytes.
+  if (bytes.size() >= 16 && bytes.mid(4, 4) == "data") {
+    const QString fromData = readBoxTextData(bytes);
+    if (!fromData.isEmpty()) return fromData;
+  }
+  const quint16 textLen = be16(bytes, 0);
+  const qsizetype available = bytes.size() - 4;
+  const qsizetype count = qMin<qsizetype>(qsizetype(textLen), qMin<qsizetype>(available, kMaximumExifText));
+  if (count <= 0) return {};
+  QByteArray raw = bytes.mid(4, count);
+  const qsizetype nul = raw.indexOf('\0');
+  if (nul >= 0) raw.truncate(nul);
+  return QString::fromUtf8(raw).trimmed();
+}
+
+VideoDetails walkMp4(Source& source) {
+  VideoDetails out;
+  const qint64 total = source.size();
+  QByteArray firstType;
+  qint64 firstPayload = 0;
+  qint64 firstEnd = 0;
+  if (!readIsoBoxHeader(source, 0, total, &firstType, &firstPayload, &firstEnd) ||
+      firstType != "ftyp") {
+    return out;
+  }
+
+  qint64 at = firstEnd;
+  qint64 moovStart = -1;
+  qint64 moovEnd = -1;
+  for (int i = 0; i < kMaximumBoxes && at < total; ++i) {
+    QByteArray type;
+    qint64 payload = 0;
+    qint64 next = 0;
+    if (!readIsoBoxHeader(source, at, total, &type, &payload, &next)) break;
+    if (type == "moov") {
+      moovStart = payload;
+      moovEnd = next;
+      break;
+    }
+    at = next;
+  }
+  if (moovStart < 0) return out;
+
+  QString streamCreation;
+  qint64 pos = moovStart;
+  int moovBoxes = 0;
+  for (; moovBoxes < kMaximumBoxes && pos < moovEnd; ++moovBoxes) {
+    QByteArray type;
+    qint64 payload = 0;
+    qint64 next = 0;
+    if (!readIsoBoxHeader(source, pos, moovEnd, &type, &payload, &next)) break;
+    if (type == "mvhd") {
+      const QString ts = readMp4CreationTime(source, payload, next);
+      if (!ts.isEmpty() && out.creationTime.isEmpty()) out.creationTime = ts;
+    } else if (type == "meta") {
+      const qint64 len = next - payload;
+      if (len > 256 * 1024) return {};
+      if (len > 0) {
+        const QByteArray metaBytes = source.readExactly(payload, len);
+        if (metaBytes.isEmpty()) return {};
+        parseMp4Meta(metaBytes, out);
+      }
+    } else if (type == "udta") {
+      qint64 u = payload;
+      int udtaBoxes = 0;
+      for (; udtaBoxes < 32 && u < next; ++udtaBoxes) {
+        QByteArray utype;
+        qint64 upayload = 0;
+        qint64 unext = 0;
+        if (!readIsoBoxHeader(source, u, next, &utype, &upayload, &unext)) break;
+        if (utype == "meta") {
+          const qint64 len = unext - upayload;
+          if (len > 256 * 1024) return {};
+          if (len > 0) {
+            const QByteArray metaBytes = source.readExactly(upayload, len);
+            if (metaBytes.isEmpty()) return {};
+            parseMp4Meta(metaBytes, out);
+          }
+        } else if (utype == QByteArrayLiteral("\xA9""mak") && out.make.isEmpty()) {
+          out.make = readQuickTimeUdtaText(source, upayload, unext);
+        } else if (utype == QByteArrayLiteral("\xA9""mod") && out.model.isEmpty()) {
+          out.model = readQuickTimeUdtaText(source, upayload, unext);
+        }
+        u = unext;
+      }
+      if (udtaBoxes == 32 && u < next) return {};
+    } else if (type == "trak" && streamCreation.isEmpty()) {
+      qint64 t = payload;
+      for (int j = 0; j < 32 && t < next; ++j) {
+        QByteArray ttype;
+        qint64 tpayload = 0;
+        qint64 tnext = 0;
+        if (!readIsoBoxHeader(source, t, next, &ttype, &tpayload, &tnext)) break;
+        if (ttype == "mdia") {
+          qint64 m = tpayload;
+          for (int k = 0; k < 32 && m < tnext; ++k) {
+            QByteArray mtype;
+            qint64 mpayload = 0;
+            qint64 mnext = 0;
+            if (!readIsoBoxHeader(source, m, tnext, &mtype, &mpayload, &mnext)) break;
+            if (mtype == "mdhd") {
+              streamCreation = readMp4CreationTime(source, mpayload, mnext);
+              break;
+            }
+            m = mnext;
+          }
+          break;
+        }
+        t = tnext;
+      }
+    }
+    pos = next;
+  }
+  if (moovBoxes == kMaximumBoxes && pos < moovEnd) return {};
+
+  if (out.creationTime.isEmpty() && !streamCreation.isEmpty()) {
+    out.creationTime = streamCreation;
+  }
+  out.handled = true;
+  return out;
+}
+
+bool readEbmlVint(const QByteArray& bytes, qsizetype& at, quint64& value, bool keepMarker,
+                  bool* unknown = nullptr) {
+  if (at < 0 || at >= bytes.size()) return false;
+  const auto first = static_cast<unsigned char>(bytes.at(at));
+  int width = 1;
+  while (width <= 8 && !(first & (0x80 >> (width - 1)))) ++width;
+  if (width > 8 || at + width > bytes.size()) return false;
+  const unsigned char mask = static_cast<unsigned char>(0xFF >> width);
+  quint64 result = keepMarker ? first : (first & mask);
+  bool allOnes = (first & mask) == mask;
+  for (int i = 1; i < width; ++i) {
+    const auto b = static_cast<unsigned char>(bytes.at(at + i));
+    result = (result << 8) | b;
+    allOnes = allOnes && b == 0xFF;
+  }
+  at += width;
+  value = result;
+  if (unknown) *unknown = !keepMarker && allOnes;
+  return true;
+}
+
+bool readEbmlHeaderAt(Source& source, qint64 offset, qint64 end, quint64* idOut,
+                      qint64* payloadStart, qint64* elemEnd, bool* unknownOut = nullptr) {
+  if (offset < 0 || offset >= end) return false;
+  const QByteArray head = source.read(offset, qMin<qint64>(16, end - offset));
+  if (head.isEmpty()) return false;
+  qsizetype pos = 0;
+  quint64 id = 0;
+  quint64 size = 0;
+  bool unknown = false;
+  if (!readEbmlVint(head, pos, id, true) || !readEbmlVint(head, pos, size, false, &unknown)) {
+    return false;
+  }
+  const qint64 start = offset + pos;
+  if (start > end) return false;
+  const qint64 stop =
+      unknown || size > quint64(end - start) ? end : start + qint64(size);
+  *idOut = id;
+  *payloadStart = start;
+  *elemEnd = stop;
+  if (unknownOut) *unknownOut = unknown;
+  return true;
+}
+
+void parseMkvInfo(const QByteArray& bytes, VideoDetails& out) {
+  qsizetype at = 0;
+  for (int i = 0; i < kMaximumEbmlElements && at < bytes.size(); ++i) {
+    quint64 id = 0;
+    quint64 size = 0;
+    bool unknown = false;
+    if (!readEbmlVint(bytes, at, id, true) || !readEbmlVint(bytes, at, size, false, &unknown)) {
+      break;
+    }
+    if (unknown || size > quint64(bytes.size() - at)) break;
+    if (id == 0x4461 && size == 8 && out.creationTime.isEmpty()) {
+      // DateUTC: signed 64-bit nanoseconds since 2001-01-01T00:00:00Z.
+      const qint64 nanos = qFromBigEndian<qint64>(bytes.constData() + at);
+      constexpr qint64 kMkvEpochUnixSec = 978307200LL;
+      const qint64 secs = nanos / 1'000'000'000LL;
+      if (secs >= -kMkvEpochUnixSec && secs <= 4102444800LL - kMkvEpochUnixSec) {
+        out.creationTime = formatIsoUtcSeconds(kMkvEpochUnixSec + secs);
+      }
+    }
+    at += qsizetype(size);
+  }
+}
+
+void parseMkvSimpleTag(const QByteArray& bytes, VideoDetails& out) {
+  QString name;
+  QString value;
+  qsizetype at = 0;
+  for (int i = 0; i < 32 && at < bytes.size(); ++i) {
+    quint64 id = 0;
+    quint64 size = 0;
+    bool unknown = false;
+    if (!readEbmlVint(bytes, at, id, true) || !readEbmlVint(bytes, at, size, false, &unknown)) {
+      break;
+    }
+    if (unknown || size > quint64(bytes.size() - at)) break;
+    if (id == 0x45A3 && size <= 128) {
+      name = QString::fromUtf8(bytes.constData() + at, int(size)).trimmed();
+    } else if (id == 0x4487 && size <= quint64(kMaximumExifText)) {
+      value = QString::fromUtf8(bytes.constData() + at, int(size)).trimmed();
+    }
+    at += qsizetype(size);
+  }
+  if (name.isEmpty() || value.isEmpty()) return;
+  if (name.compare(u"creation_time", Qt::CaseInsensitive) == 0 && out.creationTime.isEmpty()) {
+    out.creationTime = value;
+  } else if (name.compare(u"make", Qt::CaseInsensitive) == 0 && out.make.isEmpty()) {
+    out.make = value;
+  } else if (name.compare(u"model", Qt::CaseInsensitive) == 0 && out.model.isEmpty()) {
+    out.model = value;
+  }
+}
+
+void parseMkvTags(const QByteArray& bytes, VideoDetails& out) {
+  qsizetype at = 0;
+  for (int i = 0; i < kMaximumEbmlElements && at < bytes.size(); ++i) {
+    quint64 id = 0;
+    quint64 size = 0;
+    bool unknown = false;
+    if (!readEbmlVint(bytes, at, id, true) || !readEbmlVint(bytes, at, size, false, &unknown)) {
+      break;
+    }
+    if (unknown || size > quint64(bytes.size() - at)) break;
+    if (id == 0x7373) { // Tag
+      const QByteArray tagBytes = bytes.mid(at, qsizetype(size));
+      qsizetype pos = 0;
+      for (int j = 0; j < 64 && pos < tagBytes.size(); ++j) {
+        quint64 tid = 0;
+        quint64 tsize = 0;
+        bool tunk = false;
+        if (!readEbmlVint(tagBytes, pos, tid, true) ||
+            !readEbmlVint(tagBytes, pos, tsize, false, &tunk)) {
+          break;
+        }
+        if (tunk || tsize > quint64(tagBytes.size() - pos)) break;
+        if (tid == 0x67C8) { // SimpleTag
+          parseMkvSimpleTag(tagBytes.mid(pos, qsizetype(tsize)), out);
+        }
+        pos += qsizetype(tsize);
+      }
+    }
+    at += qsizetype(size);
+  }
+}
+
+void parseMkvSeekHead(const QByteArray& bytes, qint64 segmentStart, QList<qint64>& infoOffsets,
+                      QList<qint64>& tagsOffsets) {
+  qsizetype at = 0;
+  for (int i = 0; i < 64 && at < bytes.size(); ++i) {
+    quint64 id = 0;
+    quint64 size = 0;
+    bool unknown = false;
+    if (!readEbmlVint(bytes, at, id, true) || !readEbmlVint(bytes, at, size, false, &unknown)) {
+      break;
+    }
+    if (unknown || size > quint64(bytes.size() - at)) break;
+    if (id == 0x4DBB) { // Seek
+      const QByteArray entry = bytes.mid(at, qsizetype(size));
+      qsizetype pos = 0;
+      quint64 targetId = 0;
+      qint64 relPos = -1;
+      for (int j = 0; j < 8 && pos < entry.size(); ++j) {
+        quint64 sid = 0;
+        quint64 ssize = 0;
+        bool sunk = false;
+        if (!readEbmlVint(entry, pos, sid, true) ||
+            !readEbmlVint(entry, pos, ssize, false, &sunk)) {
+          break;
+        }
+        if (sunk || ssize > quint64(entry.size() - pos)) break;
+        if (sid == 0x53AB && ssize >= 1 && ssize <= 4) {
+          targetId = 0;
+          for (quint64 b = 0; b < ssize; ++b) {
+            targetId = (targetId << 8) | quint8(entry.at(pos + qsizetype(b)));
+          }
+        } else if (sid == 0x53AC && ssize >= 1 && ssize <= 8) {
+          quint64 uval = 0;
+          for (quint64 b = 0; b < ssize; ++b) {
+            uval = (uval << 8) | quint8(entry.at(pos + qsizetype(b)));
+          }
+          if (uval <= quint64(std::numeric_limits<qint64>::max() - segmentStart)) {
+            relPos = qint64(uval);
+          }
+        }
+        pos += qsizetype(ssize);
+      }
+      if (relPos >= 0) {
+        if (targetId == 0x1549A966) infoOffsets.append(segmentStart + relPos);
+        else if (targetId == 0x1254C367) tagsOffsets.append(segmentStart + relPos);
+      }
+    }
+    at += qsizetype(size);
+  }
+}
+
+VideoDetails walkMkv(Source& source) {
+  VideoDetails out;
+  const qint64 total = source.size();
+  quint64 ebmlId = 0;
+  qint64 ebmlPayload = 0;
+  qint64 ebmlEnd = 0;
+  if (!readEbmlHeaderAt(source, 0, total, &ebmlId, &ebmlPayload, &ebmlEnd) ||
+      ebmlId != 0x1A45DFA3) {
+    return out;
+  }
+
+  quint64 segId = 0;
+  qint64 segStart = 0;
+  qint64 segEnd = 0;
+  if (!readEbmlHeaderAt(source, ebmlEnd, total, &segId, &segStart, &segEnd) ||
+      segId != 0x18538067) {
+    return out;
+  }
+
+  bool sawInfo = false;
+  bool sawTags = false;
+  QList<qint64> seekInfoOffsets;
+  QList<qint64> seekTagsOffsets;
+  qint64 pos = segStart;
+  for (int i = 0; i < 64 && pos < segEnd; ++i) {
+    quint64 id = 0;
+    qint64 payload = 0;
+    qint64 next = 0;
+    bool unknown = false;
+    if (!readEbmlHeaderAt(source, pos, segEnd, &id, &payload, &next, &unknown)) break;
+    if (id == 0x1F43B675) { // Cluster: stop linear scan and rely on SeekHead.
+      break;
+    }
+    const qint64 len = next - payload;
+    if (id == 0x114D9B74) {
+      if (len > 64 * 1024) return {};
+      if (len > 0) {
+        const QByteArray seekBytes = source.readExactly(payload, len);
+        if (seekBytes.isEmpty()) return {};
+        parseMkvSeekHead(seekBytes, segStart, seekInfoOffsets, seekTagsOffsets);
+      }
+    } else if (id == 0x1549A966) {
+      if (len > 64 * 1024) return {};
+      if (len > 0) {
+        const QByteArray infoBytes = source.readExactly(payload, len);
+        if (infoBytes.isEmpty()) return {};
+        parseMkvInfo(infoBytes, out);
+        sawInfo = true;
+      }
+    } else if (id == 0x1254C367) {
+      if (len > 256 * 1024) return {};
+      if (len > 0) {
+        const QByteArray tagsBytes = source.readExactly(payload, len);
+        if (tagsBytes.isEmpty()) return {};
+        parseMkvTags(tagsBytes, out);
+        sawTags = true;
+      }
+    }
+    if (unknown || next <= pos) break;
+    pos = next;
+  }
+
+  if (!sawInfo) {
+    for (qint64 offset : std::as_const(seekInfoOffsets)) {
+      quint64 id = 0;
+      qint64 payload = 0;
+      qint64 next = 0;
+      if (readEbmlHeaderAt(source, offset, segEnd, &id, &payload, &next) && id == 0x1549A966) {
+        const qint64 len = next - payload;
+        if (len > 64 * 1024) return {};
+        if (len > 0) {
+          const QByteArray infoBytes = source.readExactly(payload, len);
+          if (infoBytes.isEmpty()) return {};
+          parseMkvInfo(infoBytes, out);
+          sawInfo = true;
+          break;
+        }
+      }
+    }
+  }
+  if (!sawTags) {
+    for (qint64 offset : std::as_const(seekTagsOffsets)) {
+      quint64 id = 0;
+      qint64 payload = 0;
+      qint64 next = 0;
+      if (readEbmlHeaderAt(source, offset, segEnd, &id, &payload, &next) && id == 0x1254C367) {
+        const qint64 len = next - payload;
+        if (len > 256 * 1024) return {};
+        if (len > 0) {
+          const QByteArray tagsBytes = source.readExactly(payload, len);
+          if (tagsBytes.isEmpty()) return {};
+          parseMkvTags(tagsBytes, out);
+          break;
+        }
+      }
+    }
+  }
+
+  out.handled = sawInfo;
+  return out;
+}
+
+VideoDetails walkVideoDetails(Source& source) {
+  const QByteArray head = source.read(0, 12);
+  if (head.size() >= 8 && head.mid(4, 4) == "ftyp") {
+    return walkMp4(source);
+  }
+  if (head.startsWith(QByteArrayLiteral("\x1A\x45\xDF\xA3"))) {
+    return walkMkv(source);
+  }
+  return {};
+}
+
+} // namespace
+
+ImageHeader parseImageHeader(const QByteArray& bytes, bool wantEmbedded) {
+  BytesSource source(bytes);
+  return walkImageHeader(source, wantEmbedded);
+}
+
+VideoDetails parseVideoDetails(const QByteArray& bytes) {
+  BytesSource source(bytes);
+  return walkVideoDetails(source);
+}
+
+ImageHeader readImageHeader(const QString& path, const QString& sidecar, bool wantEmbedded) {
+  ImageHeader result;
+  Fields side;
+  if (wantEmbedded && !sidecar.isEmpty()) {
+    QFile file(sidecar);
+    if (file.open(QIODevice::ReadOnly) && file.size() <= kMaximumPacketBytes) {
+      side = parseXmp(file.read(kMaximumPacketBytes + 1));
+    }
+  }
+  const bool sidecarComplete =
+      side.hasXmp && side.rating != 0 && !side.description.isEmpty() && !side.keywords.isEmpty();
+
+  const int fd =
+      ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+  if (fd < 0) {
+    result.embedded = side;
+    return result;
+  }
+  const auto closeFd = qScopeGuard([fd] { ::close(fd); });
+  struct stat info {};
+  if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+    result.embedded = side;
+    return result;
+  }
+
+  FdSource source(fd, static_cast<qint64>(info.st_size));
+  result = walkImageHeader(source, wantEmbedded && !sidecarComplete);
+  result.openedRegular = true;
+
+  if (wantEmbedded) {
+    if (sidecarComplete) {
+      result.embedded = side;
+    } else if (!sidecar.isEmpty()) {
+      const Fields own = result.embedded;
+      Fields merged;
+      merged.hasXmp = side.hasXmp || own.hasXmp;
+      merged.rating = side.rating != 0 ? side.rating : own.rating;
+      merged.description = !side.description.isEmpty() ? side.description : own.description;
+      if (!side.keywords.isEmpty()) merged.keywords = side.keywords;
+      else if (own.hasXmp || !side.hasXmp) merged.keywords = own.keywords;
+      result.embedded = merged;
+    }
+  }
+  return result;
+}
+
+VideoDetails readVideoDetails(const QString& path) {
+  const int fd =
+      ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+  if (fd < 0) return {};
+  const auto closeFd = qScopeGuard([fd] { ::close(fd); });
+  struct stat info {};
+  if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) return {};
+  FdSource source(fd, static_cast<qint64>(info.st_size));
+  return walkVideoDetails(source);
 }
 
 } // namespace EmbeddedMetadata

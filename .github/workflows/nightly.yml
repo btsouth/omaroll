@@ -76,14 +76,17 @@ jobs:
         run: bash packaging/arch/check-omarchy-stable.sh build/release/omaroll
       - name: Repeat UI and viewer suites
         run: ctest --test-dir build/release -R 'omaroll_(ui|viewer)_tests' --repeat until-fail:5 --output-on-failure
-      # Metadata is read on workers (#164): the window thread used about 2% of
-      # a core while 10,000 files were indexed, against 60 to 90% before.
+      # Metadata is read on workers (#164) and JPEG/WebP/TIFF/MP4/MKV headers
+      # are parsed in-process, so 10,000 files index in under a second with
+      # ~0.04s of window-thread CPU (down from ~1.4-5.6s). Cap absolute
+      # window-thread CPU directly (0.5s), since a share of a <0.2s wall pass
+      # is dominated by 10ms kernel jiffy granularity.
       # Skipped on ARM, where the probes alone take most of the job's time.
       - name: Check the window thread while indexing 10,000 files
         if: matrix.check != 'aarch64'
         run: >-
           xvfb-run -a python3 tests/benchmark_indexing.py build/release/omaroll
-          --files 10000 --max-gui-percent 10
+          --files 10000 --max-gui-seconds 0.5
 
   # Longer fuzzing than each push gets, from a corpus that grows from night to
   # night. Inputs that reach code the checked-in seeds do not are uploaded as

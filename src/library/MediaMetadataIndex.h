@@ -132,6 +132,9 @@ private:
     // The date probe is needed, and the file's own data is still unread.
     bool needsDate = true;
     bool needsEmbedded = false;
+    // Set when in-process video inspection could not handle the container and
+    // this candidate must fall back to ffprobe.
+    bool videoFallback = false;
     QString sidecar;
     qint64 sidecarModified = 0;
     qint64 sidecarBytes = -1;
@@ -142,6 +145,11 @@ private:
     QHash<int, Details> results;
     QSet<int> completed;
     QHash<int, EmbeddedMetadata::Fields> embedded;
+    QList<int> videoFallbackIndices;
+  };
+  struct ImagePreflight {
+    QStringList coders;
+    Parsed parsed;
   };
 
   // What a file and its sidecar held, for the file and sidecar it was read
@@ -174,8 +182,8 @@ private:
   void sync();
   void processNext();
   [[nodiscard]] bool startProbe();
-  // An image probe once the coder for each of its files is known.
-  void startImageProcess(Probe* probe, const QStringList& coders);
+  // An image probe once in-process parsing and coder sniffing have run.
+  void startImageProcess(Probe* probe, const ImagePreflight& preflight);
   void launch(Probe* probe);
   void processFinished(Probe* probe, bool successful);
   void finishProbe(Probe* probe, const Parsed& parsed);
