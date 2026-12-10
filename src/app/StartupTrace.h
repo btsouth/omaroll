@@ -66,7 +66,7 @@ public:
     struct State {
       std::atomic<int> ready{0};
       int synchronized = 0;
-      int reported = 0;
+      std::atomic<int> reported{0};
       QPointer<QVideoSink> sink;
       bool decoded = false;
     };
@@ -74,13 +74,20 @@ public:
     // Read QML on the GUI thread, then latch that snapshot during scene sync.
     // A later GUI update must not label an earlier frame as containing media.
     QObject::connect(window, &QQuickWindow::afterAnimating, window, [window, state, trace = *this] {
+      // Once the library grid has presented its first ready frame, no further
+      // startup stages remain on this window.
+      if (state->reported.load(std::memory_order_relaxed) & 4) {
+        return;
+      }
       QVariant ready;
+      int readyBits = 0;
       if (QMetaObject::invokeMethod(window, "startupReadiness", Q_RETURN_ARG(QVariant, ready))) {
-        state->ready.store(ready.toInt());
+        readyBits = ready.toInt();
+        state->ready.store(readyBits, std::memory_order_relaxed);
       }
       // A track flag can precede decoded pixels by hundreds of milliseconds.
       // Observe the sink on the GUI thread, including an already-arrived frame.
-      if (!state->sink && !state->decoded) {
+      if (!state->sink && !state->decoded && !(readyBits & 4)) {
         auto* player = window->findChild<QMediaPlayer*>(QStringLiteral("viewerPlayer"));
         if (player && player->videoSink()) {
           state->sink = player->videoSink();
@@ -106,20 +113,22 @@ public:
       trace.mark("scenegraph");
     }, Qt::DirectConnection);
     QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, [state] {
-      state->synchronized = state->ready.load();
+      state->synchronized = state->ready.load(std::memory_order_relaxed);
     }, Qt::DirectConnection);
     QObject::connect(window, &QQuickWindow::afterFrameEnd, window, [trace = *this, state] {
       const int frame = state->synchronized | 1;
+      int reported = state->reported.load(std::memory_order_relaxed);
       for (const auto& [bit, name] : {std::pair{1, "first_frame"},
                                      std::pair{2, "image_frame"},
                                      std::pair{4, "grid_frame"},
                                      std::pair{8, "poster_frame"},
                                      std::pair{16, "video_frame"}}) {
-        if ((frame & bit) && !(state->reported & bit)) {
+        if ((frame & bit) && !(reported & bit)) {
           trace.mark(name);
-          state->reported |= bit;
+          reported |= bit;
         }
       }
+      state->reported.store(reported, std::memory_order_relaxed);
     }, Qt::DirectConnection);
   }
 

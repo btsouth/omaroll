@@ -91,6 +91,9 @@ CaptureFilterModel::CaptureFilterModel(QObject* parent) : QSortFilterProxyModel(
   connect(&m_releaseKeysTimer, &QTimer::timeout, this, [this] {
     std::vector<SearchKeys>().swap(m_searchKeys);
     m_folderKeys.clear();
+    m_tagText.clear();
+    m_albumText.clear();
+    m_organizationDirty = true;
   });
 
   // A search that shows nothing gets a suggestion shortly after it lands,
@@ -239,14 +242,37 @@ void CaptureFilterModel::setSourceModel(QAbstractItemModel* model) {
   m_sourceConnections.append(connect(model, &QAbstractItemModel::modelReset, this, pairingChanged));
   m_sourceConnections.append(connect(model, &QAbstractItemModel::dataChanged, this,
       [this, pairingChanged](const QModelIndex&, const QModelIndex&, const QList<int>& roles) {
-        const bool metadataOnly = !roles.isEmpty() && std::all_of(roles.begin(), roles.end(), [](int role) {
-          return role == CaptureRoles::CapturedRole || role == CaptureRoles::DayKeyRole ||
-                 role == CaptureRoles::DayLabelRole || role == CaptureRoles::TimeLabelRole ||
-                 role == CaptureRoles::DateLabelRole ||
-                 role == CaptureRoles::CameraRole || role == CaptureRoles::LensRole;
+        if (roles.isEmpty()) {
+          pairingChanged();
+          return;
+        }
+        const bool dateFilterActive = m_dateFrom.isValid() || m_dateTo.isValid();
+        const bool cameraFilterActive = !m_cameraFilter.isEmpty() || !m_lensFilter.isEmpty();
+        const bool queryActive = !m_query.isEmpty();
+        const bool affectsEligibility = std::any_of(roles.begin(), roles.end(), [&](int role) {
+          switch (role) {
+          case CaptureRoles::CapturedRole:
+          case CaptureRoles::DayKeyRole:
+          case CaptureRoles::DayLabelRole:
+          case CaptureRoles::TimeLabelRole:
+          case CaptureRoles::DateLabelRole:
+            return dateFilterActive || queryActive;
+          case CaptureRoles::CameraRole:
+          case CaptureRoles::LensRole:
+            return cameraFilterActive || queryActive;
+          case CaptureRoles::FavoriteRole:
+            return m_favoritesOnly || queryActive;
+          case CaptureRoles::RatingRole:
+            return m_minimumRating > 0 || queryActive;
+          case CaptureRoles::CaptionRole:
+            return queryActive;
+          case CaptureRoles::HiddenRole:
+            return !m_showHidden;
+          default:
+            return true;
+          }
         });
-        if (!metadataOnly || !m_cameraFilter.isEmpty() || !m_lensFilter.isEmpty() ||
-            m_dateFrom.isValid() || m_dateTo.isValid() || !m_query.isEmpty()) {
+        if (affectsEligibility) {
           pairingChanged();
         }
       }));
@@ -2026,15 +2052,24 @@ QString CaptureFilterModel::textSearch() const {
   return m_query.textValues(true).join(QLatin1Char(' '));
 }
 
-void CaptureFilterModel::reloadOrganization() {
+bool CaptureFilterModel::ensureOrganizationLoaded() const {
+  if (!m_organizationDirty) return false;
+  m_organizationDirty = false;
   QHash<QString, QString> tags;
   QHash<QString, QString> albums;
   const auto fold = [](const QHash<QString, QStringList>& byPath, QHash<QString, QString>* out) {
     out->reserve(byPath.size());
+    QHash<QString, QString> foldedNames;
     for (auto it = byPath.cbegin(); it != byPath.cend(); ++it) {
       QStringList names;
       names.reserve(it.value().size());
-      for (const QString& name : it.value()) names.append(SearchText::fold(name));
+      for (const QString& name : it.value()) {
+        auto cached = foldedNames.constFind(name);
+        if (cached == foldedNames.cend()) {
+          cached = foldedNames.insert(name, SearchText::fold(name));
+        }
+        names.append(cached.value());
+      }
       out->insert(it.key(), names.join(QLatin1Char('\n')));
     }
   };
@@ -2042,12 +2077,18 @@ void CaptureFilterModel::reloadOrganization() {
     fold(m_settings->tagsByPath(), &tags);
     fold(m_settings->albumsByPath(), &albums);
   }
-  if (tags == m_tagText && albums == m_albumText) return;
+  if (tags == m_tagText && albums == m_albumText) return false;
   m_tagText = std::move(tags);
   m_albumText = std::move(albums);
   ++m_organizationVersion;
+  return true;
+}
+
+void CaptureFilterModel::reloadOrganization() {
+  m_organizationDirty = true;
   vocabularyChanged();
   if (m_query.isEmpty() || !sourceModel()) return;
+  if (!ensureOrganizationLoaded()) return;
   beginFilterUpdate();
   endFilterUpdate();
   emit countChanged();
@@ -2145,6 +2186,9 @@ const CaptureFilterModel::SearchKeys& CaptureFilterModel::searchKeys(
     // Rows move when a scan inserts or removes files, so text looked up for
     // the file that was here before is not this one's.
     keys.text = 0;
+  }
+  if (m_organizationDirty) {
+    ensureOrganizationLoaded();
   }
   if (keys.organization != m_organizationVersion) {
     keys.tags = m_tagText.value(record.path);

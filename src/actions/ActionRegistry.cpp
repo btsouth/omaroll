@@ -173,7 +173,7 @@ ActionRegistry::Definition developRow() {
 
 } // namespace
 
-QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
+std::vector<ActionRegistry::Definition> ActionRegistry::buildTable() {
   using enum Media;
   using enum Result;
 
@@ -414,7 +414,12 @@ QList<ActionRegistry::Definition> ActionRegistry::buildTable() {
 }
 
 ActionRegistry::ActionRegistry(ActionLauncher* launcher, QObject* parent)
-    : QObject(parent), m_launcher(launcher), m_definitions(buildTable()) {}
+    : QObject(parent), m_launcher(launcher), m_definitions(buildTable()) {
+  for (size_t i = 0; i < m_definitions.size(); ++i) {
+    if (m_definitions[i].id == u"annotate"_s) m_annotateIndex = i;
+    else if (m_definitions[i].id == u"view"_s) m_viewIndex = i;
+  }
+}
 
 void ActionRegistry::probeThenLaunch(const Definition& definition, const QStringList& arguments,
                                      const QString& output) {
@@ -521,17 +526,22 @@ bool ActionRegistry::applies(const Definition& definition, bool video, bool docu
   return false;
 }
 
+void ActionRegistry::refreshAlternative(size_t index) const {
+  if (index >= m_definitions.size()) return;
+  Definition& definition = m_definitions[index];
+  if (!QStandardPaths::findExecutable(definition.program).isEmpty()) return;
+  // Assigned in place, so a pointer find() handed out stays valid.
+  definition = definition.id == u"annotate"_s ? annotateRow() : viewRow();
+}
+
 void ActionRegistry::refreshAlternatives() const {
-  for (Definition& definition : m_definitions) {
-    if (definition.id != u"annotate"_s && definition.id != u"view"_s) continue;
-    if (!QStandardPaths::findExecutable(definition.program).isEmpty()) continue;
-    // Assigned in place, so a pointer find() handed out stays valid.
-    definition = definition.id == u"annotate"_s ? annotateRow() : viewRow();
-  }
+  refreshAlternative(m_annotateIndex);
+  refreshAlternative(m_viewIndex);
 }
 
 const ActionRegistry::Definition* ActionRegistry::find(const QString& id) const {
-  if (id == u"annotate"_s || id == u"view"_s) refreshAlternatives();
+  if (id == u"annotate"_s) refreshAlternative(m_annotateIndex);
+  else if (id == u"view"_s) refreshAlternative(m_viewIndex);
   for (const Definition& definition : m_definitions) {
     if (definition.id == id) {
       return &definition;
@@ -572,8 +582,17 @@ QVariantList ActionRegistry::actionsFor(bool video) const { return actionsForKin
 
 QVariantList ActionRegistry::actionsForKind(bool video, bool document,
                                             const QString& path) const {
+  static const QStringList common = {u"copy"_s, u"files"_s, u"open-with"_s, u"print"_s, u"open-document"_s};
+  static const QStringList editing = {u"omaframe"_s, u"corrections"_s, u"correctionsbatch"_s,
+      u"matte"_s, u"compare"_s, u"export"_s, u"trim"_s, u"frame"_s};
+  static const QStringList organization = {u"similar"_s, u"rename"_s, u"favorite"_s, u"hide"_s,
+                                           u"trash"_s};
   QVariantList rows;
-  const QString mime = path.isEmpty() ? QString() : QMimeDatabase().mimeTypeForFile(path).name();
+  rows.reserve(static_cast<qsizetype>(m_definitions.size()));
+  QString mime;
+  if (!path.isEmpty() && !video && !document) {
+    mime = ActionLauncher::mimeTypeFor(path);
+  }
   refreshAlternatives();
   for (const Definition& definition : m_definitions) {
     if (!definition.visible || !applies(definition, video, document, path)) {
@@ -589,21 +608,20 @@ QVariantList ActionRegistry::actionsForKind(bool video, bool document,
     if (definition.id == u"open-document"_s && m_launcher && !m_launcher->documentApp().isEmpty()) {
       row[u"label"_s] = u"Open in %1"_s.arg(m_launcher->documentApp());
     }
-    const QStringList common = {u"copy"_s, u"files"_s, u"open-with"_s, u"print"_s, u"open-document"_s};
-    const QStringList editing = {u"omaframe"_s, u"corrections"_s, u"correctionsbatch"_s,
-        u"matte"_s, u"compare"_s, u"export"_s, u"trim"_s, u"frame"_s};
-    const QStringList organization = {u"similar"_s, u"rename"_s, u"favorite"_s, u"hide"_s,
-                                      u"trash"_s};
-    row[u"group"_s] = common.contains(definition.id) ? u"File"_s
-        : editing.contains(definition.id) ? u"Edit and finish"_s
-        : organization.contains(definition.id) ? u"Organize"_s : u"Tools and sharing"_s;
-    row[u"order"_s] = common.contains(definition.id) ? common.indexOf(definition.id)
-        : editing.contains(definition.id) ? 100 + editing.indexOf(definition.id)
-        : organization.contains(definition.id) ? 300 + organization.indexOf(definition.id) : 200;
+    const qsizetype commonIndex = common.indexOf(definition.id);
+    const qsizetype editingIndex = commonIndex < 0 ? editing.indexOf(definition.id) : -1;
+    const qsizetype orgIndex = commonIndex < 0 && editingIndex < 0
+        ? organization.indexOf(definition.id) : -1;
+    row[u"group"_s] = commonIndex >= 0 ? u"File"_s
+        : editingIndex >= 0 ? u"Edit and finish"_s
+        : orgIndex >= 0 ? u"Organize"_s : u"Tools and sharing"_s;
+    row[u"order"_s] = commonIndex >= 0 ? static_cast<int>(commonIndex)
+        : editingIndex >= 0 ? 100 + static_cast<int>(editingIndex)
+        : orgIndex >= 0 ? 300 + static_cast<int>(orgIndex) : 200;
     row[u"shortcut"_s] = definition.shortcut;
     row[u"primary"_s] = definition.primary;
     row[u"native"_s] = native;
-    row[u"available"_s] = available(definition.id);
+    row[u"available"_s] = available(definition);
     row[u"hint"_s] = definition.packageHint;
     rows.append(row);
   }
@@ -633,13 +651,17 @@ bool ActionRegistry::runBatchWith(const QString& id, const QVariantMap& placehol
   return run(id, paths, placeholders);
 }
 
-bool ActionRegistry::available(const QString& id) const {
-  const Definition* definition = find(id);
-  if (definition && definition->id == u"open-document"_s) {
+bool ActionRegistry::available(const Definition& definition) const {
+  if (definition.id == u"open-document"_s) {
     return m_launcher && !m_launcher->documentApp().isEmpty();
   }
-  return definition && (definition->program.isEmpty() ||
-                        (m_launcher && m_launcher->handlerAvailable(definition->program)));
+  return definition.program.isEmpty() ||
+         (m_launcher && m_launcher->handlerAvailable(definition.program));
+}
+
+bool ActionRegistry::available(const QString& id) const {
+  const Definition* definition = find(id);
+  return definition && available(*definition);
 }
 
 QString ActionRegistry::shortcutFor(const QString& id) const {

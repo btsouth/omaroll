@@ -858,25 +858,57 @@ void CaptureModel::applyMarks() {
     return;
   }
 
+  // Changed rows are applied and announced one contiguous run at a time,
+  // matching applyMetadata() so a proxy sorted by rating keeps its invariant,
+  // and only the roles that actually changed in the run are emitted.
+  int first = -1;
+  int last = -1;
+  bool runFavorite = false;
+  bool runHidden = false;
+  bool runRating = false;
+  bool runCaption = false;
+  const auto announce = [&] {
+    if (first < 0) {
+      return;
+    }
+    QList<int> roles;
+    if (runFavorite) roles.append(CaptureRoles::FavoriteRole);
+    if (runHidden) roles.append(CaptureRoles::HiddenRole);
+    if (runRating) roles.append(CaptureRoles::RatingRole);
+    if (runCaption) roles.append(CaptureRoles::CaptionRole);
+    emit dataChanged(index(first, 0), index(last, 0), roles);
+    first = last = -1;
+    runFavorite = runHidden = runRating = runCaption = false;
+  };
+
   for (qsizetype row = 0; row < m_records.size(); ++row) {
     CaptureRecord& record = m_records[row];
     const bool favorite = m_settings->isFavorite(record.path);
     const bool hidden = m_settings->isHidden(record.path);
     const int rating = m_settings->rating(record.path);
     const QString caption = m_settings->caption(record.path);
-    if (favorite == record.favorite && hidden == record.hidden && rating == record.rating &&
-        caption == record.caption) {
+    const bool favChanged = favorite != record.favorite;
+    const bool hidChanged = hidden != record.hidden;
+    const bool ratChanged = rating != record.rating;
+    const bool capChanged = caption != record.caption;
+    if (!favChanged && !hidChanged && !ratChanged && !capChanged) {
+      announce();
       continue;
     }
     record.favorite = favorite;
     record.hidden = hidden;
     record.rating = rating;
     record.caption = caption;
-    const QModelIndex changed = index(static_cast<int>(row), 0);
-    emit dataChanged(changed, changed,
-                     {CaptureRoles::FavoriteRole, CaptureRoles::HiddenRole,
-                      CaptureRoles::RatingRole, CaptureRoles::CaptionRole});
+    if (first < 0) {
+      first = static_cast<int>(row);
+    }
+    last = static_cast<int>(row);
+    runFavorite = runFavorite || favChanged;
+    runHidden = runHidden || hidChanged;
+    runRating = runRating || ratChanged;
+    runCaption = runCaption || capChanged;
   }
+  announce();
 }
 
 void CaptureModel::rewatch(const QStringList& scannedDirectories) {

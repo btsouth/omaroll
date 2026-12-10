@@ -18726,6 +18726,77 @@ private slots:
     QCOMPARE(settings.tagsForPath(paths.at(1)), QStringList{QStringLiteral("Here")});
   }
 
+  void applyMarksCoalescesRunsAndEmitsOnlyChangedRoles() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto profile = scratchProfile(dir);
+    const QString root = dir.filePath(QStringLiteral("library"));
+    QVERIFY(QDir().mkpath(root));
+    const QList<QByteArray> envNames = {"XDG_PICTURES_DIR", "XDG_VIDEOS_DIR",
+                                        "OMASNAP_SCREENSHOT_DIR", "OMARCHY_SCREENSHOT_DIR",
+                                        "OMARCHY_SCREENRECORD_DIR"};
+    QHash<QByteArray, QByteArray> savedEnv;
+    for (const QByteArray& name : envNames) {
+      savedEnv.insert(name, qgetenv(name.constData()));
+      QVERIFY(qputenv(name.constData(), root.toUtf8()));
+    }
+    const auto restoreEnv = qScopeGuard([&savedEnv] {
+      for (auto it = savedEnv.cbegin(); it != savedEnv.cend(); ++it) {
+        if (it.value().isEmpty()) qunsetenv(it.key().constData());
+        else qputenv(it.key().constData(), it.value());
+      }
+    });
+    for (int i = 0; i < 6; ++i) {
+      const QString file = root + QStringLiteral("/shot_%1.png").arg(i);
+      QImage image(8, 8, QImage::Format_RGB32);
+      image.fill(Qt::blue);
+      QVERIFY(image.save(file, "PNG"));
+    }
+
+    AppSettings settings;
+    settings.setScanDownloads(false);
+    CaptureModel model(&settings);
+    QTRY_COMPARE_WITH_TIMEOUT(model.rowCount(), 6, 5000);
+    CaptureFilterModel filter;
+    filter.setSourceModel(&model);
+    QCOMPARE(filter.rowCount(), 6);
+
+    QSignalSpy dataChanged(&model, &QAbstractItemModel::dataChanged);
+    QSignalSpy foldersChanged(&filter, &CaptureFilterModel::foldersChanged);
+    QSignalSpy countChanged(&filter, &CaptureFilterModel::countChanged);
+
+    // Update ratings and captions for a contiguous run of 3 rows; hidden and
+    // favorite stay untouched.
+    QList<AppSettings::EmbeddedUpdate> batch;
+    for (int row = 1; row <= 3; ++row) {
+      const QString path = model.recordAt(row).path;
+      batch.append(embeddedUpdate(path, {QStringLiteral("Trip")}, 4, QStringLiteral("Scenic")));
+    }
+    settings.setEmbedded(batch);
+    QTest::qWait(50);
+
+    QCOMPARE(dataChanged.size(), 1);
+    const QModelIndex topLeft = dataChanged.at(0).at(0).toModelIndex();
+    const QModelIndex bottomRight = dataChanged.at(0).at(1).toModelIndex();
+    const QList<int> roles = dataChanged.at(0).at(2).value<QList<int>>();
+    QCOMPARE(topLeft.row(), 1);
+    QCOMPARE(bottomRight.row(), 3);
+    QVERIFY(roles.contains(CaptureRoles::RatingRole));
+    QVERIFY(roles.contains(CaptureRoles::CaptionRole));
+    QVERIFY(!roles.contains(CaptureRoles::HiddenRole));
+    QVERIFY(!roles.contains(CaptureRoles::FavoriteRole));
+    QCOMPARE(foldersChanged.size(), 0);
+    QCOMPARE(countChanged.size(), 0);
+
+    // Lazy organization index must still answer tag searches immediately.
+    filter.setSearchText(QStringLiteral("trip"));
+    QCOMPARE(filter.rowCount(), 3);
+    // And updating tags while a search is active refreshes results live.
+    const QString extraPath = model.recordAt(5).path;
+    settings.setEmbedded({embeddedUpdate(extraPath, {QStringLiteral("Trip")})});
+    QCOMPARE(filter.rowCount(), 4);
+  }
+
 private:
   // Points settings and backups at a scratch profile for one test.
   [[nodiscard]] QScopeGuard<std::function<void()>> scratchProfile(const QTemporaryDir& dir) {

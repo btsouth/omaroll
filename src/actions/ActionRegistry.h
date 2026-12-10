@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <vector>
 
 class ActionLauncher;
 
@@ -130,13 +131,17 @@ private:
   [[nodiscard]] static bool applies(const Definition& definition, bool video, bool document,
                                     const QString& path = {});
   [[nodiscard]] const Definition* find(const QString& id) const;
-  [[nodiscard]] static QList<Definition> buildTable();
+  [[nodiscard]] bool available(const Definition& definition) const;
+  [[nodiscard]] static std::vector<Definition> buildTable();
   // Annotate and the full-size view pick between two tools. When the one
   // picked has gone, say after an update swapped Tensaku for Omasnap, pick
   // again rather than wait for a restart.
+  void refreshAlternative(size_t index) const;
   void refreshAlternatives() const;
 
   ActionLauncher* m_launcher = nullptr;
-  mutable QList<Definition> m_definitions;
+  mutable std::vector<Definition> m_definitions;
+  size_t m_annotateIndex = static_cast<size_t>(-1);
+  size_t m_viewIndex = static_cast<size_t>(-1);
   QSet<QString> m_probingOutputs;
 };
