@@ -40,34 +40,20 @@ QString kindLabel(CaptureRecord::Kind kind) {
   return {};
 }
 
-// "Today" and "Yesterday" read better than a date for the rows people look at
-// most; everything older gets a real date.
-QString dayLabel(const QDate& date) {
-  const QDate today = QDate::currentDate();
-  if (date == today) {
-    return QStringLiteral("Today");
-  }
-  if (date == today.addDays(-1)) {
-    return QStringLiteral("Yesterday");
-  }
-  if (date.year() == today.year()) {
-    return QLocale::system().toString(date, QStringLiteral("dddd, d MMMM"));
-  }
-  return QLocale::system().toString(date, QStringLiteral("d MMMM yyyy"));
-}
-
-// The short form a tile has room for beside its time.
-QString shortDateLabel(const QDate& date) {
-  const QDate today = QDate::currentDate();
-  if (!date.isValid() || date == today) {
-    return {};
-  }
-  return QLocale::system().toString(
-      date, date.year() == today.year() ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
-}
-
 QString sizeLabel(qint64 bytes) {
   return QLocale::system().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
+}
+
+QString rawFormatFor(const CaptureRecord& record) {
+  if (!record.isRaw()) {
+    return {};
+  }
+  const qsizetype slash = record.path.lastIndexOf(QLatin1Char('/'));
+  const qsizetype dot = record.path.lastIndexOf(QLatin1Char('.'));
+  if (dot <= slash || dot + 1 >= record.path.size()) {
+    return {};
+  }
+  return record.path.mid(dot + 1).toUpper();
 }
 
 // A rescan storm at the end of a recording (the processed file moved over the
@@ -153,12 +139,69 @@ void CaptureModel::checkDayRollover() {
     return;
   }
   m_labelDate = today;
+  m_dayLabelCache.clear();
+  m_shortDateLabelCache.clear();
   if (!m_records.isEmpty()) {
     emit dataChanged(index(0), index(static_cast<int>(m_records.size()) - 1),
                      {CaptureRoles::DayLabelRole, CaptureRoles::DateLabelRole});
   }
   emit dayLabelsChanged();
 }
+
+QString CaptureModel::formatDayLabel(const QDate& date) const {
+  if (!date.isValid()) {
+    return {};
+  }
+  const auto cached = m_dayLabelCache.constFind(date);
+  if (cached != m_dayLabelCache.cend()) {
+    return cached.value();
+  }
+  QString label;
+  if (date == m_labelDate) {
+    label = QStringLiteral("Today");
+  } else if (date == m_labelDate.addDays(-1)) {
+    label = QStringLiteral("Yesterday");
+  } else if (date.year() == m_labelDate.year()) {
+    label = QLocale::system().toString(date, QStringLiteral("dddd, d MMMM"));
+  } else {
+    label = QLocale::system().toString(date, QStringLiteral("d MMMM yyyy"));
+  }
+  if (m_dayLabelCache.size() >= 4096) {
+    m_dayLabelCache.clear();
+  }
+  m_dayLabelCache.insert(date, label);
+  return label;
+}
+
+QString CaptureModel::formatShortDateLabel(const QDate& date) const {
+  if (!date.isValid() || date == m_labelDate) {
+    return {};
+  }
+  const auto cached = m_shortDateLabelCache.constFind(date);
+  if (cached != m_shortDateLabelCache.cend()) {
+    return cached.value();
+  }
+  const QString label = QLocale::system().toString(
+      date, date.year() == m_labelDate.year() ? QStringLiteral("d MMM")
+                                              : QStringLiteral("d MMM yyyy"));
+  if (m_shortDateLabelCache.size() >= 4096) {
+    m_shortDateLabelCache.clear();
+  }
+  m_shortDateLabelCache.insert(date, label);
+  return label;
+}
+
+QString CaptureModel::formatTimeLabel(const QTime& time) const {
+  return QLocale::system().toString(time, QLocale::ShortFormat);
+}
+
+QString CaptureModel::formatKindLabel(const CaptureRecord& record) {
+  return record.isDocument() ? QStringLiteral("PDF document") : kindLabel(record.kind);
+}
+
+QString CaptureModel::formatSizeLabel(qint64 bytes) { return sizeLabel(bytes); }
+
+QString CaptureModel::formatRawFormat(const CaptureRecord& record) { return rawFormatFor(record); }
 
 QList<CaptureScanner::Root> CaptureModel::roots() const {
   const int depth = m_settings ? m_settings->recursionDepth() : 4;
@@ -297,17 +340,17 @@ QVariant CaptureModel::data(const QModelIndex& index, int role) const {
   case CaptureRoles::KindRole:
     return static_cast<int>(record.kind);
   case CaptureRoles::KindLabelRole:
-    return record.isDocument() ? QStringLiteral("PDF document") : kindLabel(record.kind);
+    return formatKindLabel(record);
   case CaptureRoles::CapturedRole:
     return record.captured;
   case CaptureRoles::DayKeyRole:
     return record.captured.date().toString(Qt::ISODate);
   case CaptureRoles::DayLabelRole:
-    return dayLabel(record.captured.date());
+    return formatDayLabel(record.captured.date());
   case CaptureRoles::TimeLabelRole:
-    return QLocale::system().toString(record.captured.time(), QLocale::ShortFormat);
+    return formatTimeLabel(record.captured.time());
   case CaptureRoles::DateLabelRole:
-    return shortDateLabel(record.captured.date());
+    return formatShortDateLabel(record.captured.date());
   case CaptureRoles::SizeLabelRole:
     return sizeLabel(record.bytes);
   case CaptureRoles::BytesRole:
@@ -333,7 +376,7 @@ QVariant CaptureModel::data(const QModelIndex& index, int role) const {
   case CaptureRoles::CaptionRole:
     return record.caption;
   case CaptureRoles::RawFormatRole:
-    return record.isRaw() ? QFileInfo(record.path).suffix().toUpper() : QString();
+    return rawFormatFor(record);
   case CompanionPathRole:
     return record.companionPath;
   default:
@@ -477,7 +520,7 @@ QString CaptureModel::dayLabelAt(int row) const {
   if (row < 0 || row >= m_records.size()) {
     return {};
   }
-  return dayLabel(m_records.at(row).captured.date());
+  return formatDayLabel(m_records.at(row).captured.date());
 }
 
 QUrl CaptureModel::fileUrl(const QString& path) const {

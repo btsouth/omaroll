@@ -247,6 +247,7 @@ public:
   // Every role of a row by its QML name, for views that lay rows out
   // themselves rather than through a delegate model.
   Q_INVOKABLE QVariantMap tileAt(int row) const;
+  [[nodiscard]] QDate capturedDateAt(int row) const;
   // A cover for a collection: of the files in |paths| the library holds, the
   // newest shown one (hidden files only when nothing else is there), as the
   // path, isVideo, isDocument, stamp and thumbnailVersion fields a tile uses
