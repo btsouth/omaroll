@@ -10,11 +10,13 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTextStream>
 
 #include <algorithm>
 #include <cmath>
+#include <sys/stat.h>
 
 namespace {
 QJsonObject hyprlandOption(const QString &option) {
@@ -60,7 +62,7 @@ OmarchyTheme::OmarchyTheme(QString stateHome, QString configHome,
   m_pollTimer.setInterval(750);
 
   connect(&m_reloadTimer, &QTimer::timeout, this, &OmarchyTheme::reload);
-  connect(&m_pollTimer, &QTimer::timeout, this, &OmarchyTheme::reload);
+  connect(&m_pollTimer, &QTimer::timeout, this, &OmarchyTheme::pollReload);
   connect(&m_watcher, &QFileSystemWatcher::fileChanged, this,
           [this] { scheduleReload(); });
   connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this,
@@ -104,19 +106,58 @@ QColor OmarchyTheme::cyan() const { return m_cyan; }
 QColor OmarchyTheme::blue() const { return m_blue; }
 QColor OmarchyTheme::magenta() const { return m_magenta; }
 
+QString OmarchyTheme::statSignature() const {
+  const QString root = currentRoot();
+  const QString theme = root + QStringLiteral("/theme");
+  const QStringList sources = {
+      theme + QStringLiteral("/colors.toml"),
+      theme + QStringLiteral("/light.mode"),
+      theme + QStringLiteral("/shell.toml"),
+      root + QStringLiteral("/theme.name"),
+      m_configHome + QStringLiteral("/omarchy/shell.toml"),
+      m_configHome + QStringLiteral("/fontconfig/fonts.conf"),
+  };
+  QString signature = QFileInfo(theme).canonicalFilePath();
+  for (const QString &source : sources) {
+    signature += QLatin1Char('|') + source + QLatin1Char(':');
+    struct stat info {};
+    if (::stat(QFile::encodeName(source).constData(), &info) == 0) {
+      signature += QString::number(info.st_dev) + QLatin1Char('/') +
+                   QString::number(info.st_ino) + QLatin1Char('/') +
+                   QString::number(info.st_size) + QLatin1Char('/') +
+                   QString::number(info.st_mtim.tv_sec) + QLatin1Char('.') +
+                   QString::number(info.st_mtim.tv_nsec) + QLatin1Char('/') +
+                   QString::number(info.st_ctim.tv_sec) + QLatin1Char('.') +
+                   QString::number(info.st_ctim.tv_nsec);
+    }
+  }
+  return signature;
+}
+
+void OmarchyTheme::pollReload() {
+  const QString currentStat = statSignature();
+  if (!m_statSignature.isEmpty() && currentStat == m_statSignature) {
+    refreshWatchPaths();
+    return;
+  }
+  reload();
+}
+
 // Identity of every file the theme is read from. A watched parent directory
 // reports every entry created or renamed inside it, most of which are not the
 // theme; only a change in this string is worth a full reload.
 QString OmarchyTheme::sourceSignature() const {
+  const QString root = currentRoot();
+  const QString theme = root + QStringLiteral("/theme");
   const QStringList sources = {
-      themeRoot() + QStringLiteral("/colors.toml"),
-      themeRoot() + QStringLiteral("/light.mode"),
-      themeRoot() + QStringLiteral("/shell.toml"),
-      currentRoot() + QStringLiteral("/theme.name"),
+      theme + QStringLiteral("/colors.toml"),
+      theme + QStringLiteral("/light.mode"),
+      theme + QStringLiteral("/shell.toml"),
+      root + QStringLiteral("/theme.name"),
       m_configHome + QStringLiteral("/omarchy/shell.toml"),
       m_configHome + QStringLiteral("/fontconfig/fonts.conf"),
   };
-  QString signature = QFileInfo(themeRoot()).canonicalFilePath();
+  QString signature = QFileInfo(theme).canonicalFilePath();
   for (const QString &source : sources) {
     const QFileInfo info(source);
     signature += QLatin1Char('|') + source + QLatin1Char(':');
@@ -135,7 +176,9 @@ QString OmarchyTheme::sourceSignature() const {
 }
 
 void OmarchyTheme::reload() {
+  const QString currentStat = statSignature();
   const QString signature = sourceSignature();
+  m_statSignature = currentStat;
   if (!m_sourceSignature.isEmpty() && signature == m_sourceSignature) {
     // Nothing the theme reads has changed. Re-arm the watches in case a
     // directory was replaced, and skip the parse, the hyprctl round trips
@@ -551,37 +594,50 @@ void OmarchyTheme::refreshHyprlandMetrics() {
 }
 
 void OmarchyTheme::refreshWatchPaths() {
-  if (!m_watcher.files().isEmpty()) {
-    m_watcher.removePaths(m_watcher.files());
-  }
-  if (!m_watcher.directories().isEmpty()) {
-    m_watcher.removePaths(m_watcher.directories());
-  }
-
+  const QString root = currentRoot();
+  const QString theme = root + QStringLiteral("/theme");
   const QStringList candidates = {
       m_stateHome,
       m_stateHome + QStringLiteral("/omarchy"),
       m_configHome,
       m_configHome + QStringLiteral("/omarchy"),
-      currentRoot(),
-      themeRoot(),
-      themeRoot() + QStringLiteral("/colors.toml"),
-      themeRoot() + QStringLiteral("/light.mode"),
-      themeRoot() + QStringLiteral("/shell.toml"),
-      currentRoot() + QStringLiteral("/theme.name"),
+      root,
+      theme,
+      theme + QStringLiteral("/colors.toml"),
+      theme + QStringLiteral("/light.mode"),
+      theme + QStringLiteral("/shell.toml"),
+      root + QStringLiteral("/theme.name"),
       m_configHome + QStringLiteral("/omarchy/shell.toml"),
       m_configHome + QStringLiteral("/fontconfig"),
       m_configHome + QStringLiteral("/fontconfig/fonts.conf"),
   };
 
-  QStringList existing;
+  QSet<QString> wanted;
+  wanted.reserve(candidates.size());
   for (const QString &path : candidates) {
     if (QFileInfo::exists(path)) {
-      existing.push_back(path);
+      wanted.insert(path);
     }
   }
-  if (!existing.isEmpty()) {
-    m_watcher.addPaths(existing);
+
+  QSet<QString> current;
+  for (const QString &path : m_watcher.files()) current.insert(path);
+  for (const QString &path : m_watcher.directories()) current.insert(path);
+
+  QStringList toRemove;
+  for (const QString &path : std::as_const(current)) {
+    if (!wanted.contains(path)) toRemove.push_back(path);
+  }
+  if (!toRemove.isEmpty()) {
+    m_watcher.removePaths(toRemove);
+  }
+
+  QStringList toAdd;
+  for (const QString &path : std::as_const(wanted)) {
+    if (!current.contains(path)) toAdd.push_back(path);
+  }
+  if (!toAdd.isEmpty()) {
+    m_watcher.addPaths(toAdd);
   }
 }
 

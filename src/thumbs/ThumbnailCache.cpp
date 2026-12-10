@@ -28,6 +28,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -141,26 +143,31 @@ QSize ThumbnailCache::pixelSizeFor(const QSize& logicalSize, qreal devicePixelRa
 }
 
 QString ThumbnailCache::legacyTile(const QString& path, const QString& renderPath,
-                                   const QSize& pixelSize, int seekPercent) {
+                                   const QSize& pixelSize, int seekPercent,
+                                   const struct stat* sourceInfo) {
   // Older tiles have no ctime in their key. Reuse them only when the source
   // has not changed since the tile was written, including preserved-mtime saves.
   if (renderPath != path) return {};
-  const QFileInfo source(path);
+  struct stat localInfo {};
+  if (!sourceInfo) {
+    if (::stat(QFile::encodeName(path).constData(), &localInfo) != 0) return {};
+    sourceInfo = &localInfo;
+  }
+  const qint64 modifiedMs = static_cast<qint64>(sourceInfo->st_mtim.tv_sec) * 1000 +
+                            static_cast<qint64>(sourceInfo->st_mtim.tv_nsec) / 1'000'000;
   const QString legacyIdentity = QStringLiteral("cover3|%1|%2|%3|%4x%5|t%6")
-      .arg(path).arg(source.size()).arg(source.lastModified().toMSecsSinceEpoch())
+      .arg(path).arg(static_cast<qint64>(sourceInfo->st_size)).arg(modifiedMs)
       .arg(pixelSize.width()).arg(pixelSize.height()).arg(seekPercent);
   const QString legacyPath = cacheDirectory() + QLatin1Char('/') + QString::fromLatin1(
       QCryptographicHash::hash(legacyIdentity.toUtf8(), QCryptographicHash::Md5).toHex())
       + QStringLiteral(".jpg");
   struct stat tileInfo {};
-  struct stat info {};
-  if (::stat(QFile::encodeName(legacyPath).constData(), &tileInfo) != 0 ||
-      ::stat(QFile::encodeName(path).constData(), &info) != 0) {
+  if (::stat(QFile::encodeName(legacyPath).constData(), &tileInfo) != 0) {
     return {};
   }
-  const bool unchanged = info.st_ctim.tv_sec < tileInfo.st_mtim.tv_sec ||
-                         (info.st_ctim.tv_sec == tileInfo.st_mtim.tv_sec &&
-                          info.st_ctim.tv_nsec <= tileInfo.st_mtim.tv_nsec);
+  const bool unchanged = sourceInfo->st_ctim.tv_sec < tileInfo.st_mtim.tv_sec ||
+                         (sourceInfo->st_ctim.tv_sec == tileInfo.st_mtim.tv_sec &&
+                          sourceInfo->st_ctim.tv_nsec <= tileInfo.st_mtim.tv_nsec);
   return unchanged ? legacyPath : QString();
 }
 
@@ -184,8 +191,9 @@ QString ThumbnailCache::cachedFile(const QString& path, const QSize& logicalSize
 }
 
 QString ThumbnailCache::cacheKey(const QString& path, const QString& renderPath,
-                                 const QSize& pixelSize, int seekPercent) {
-  const QString version = FileVersion::diskKey(path);
+                                 const QSize& pixelSize, int seekPercent,
+                                 const struct stat* sourceInfo) {
+  const QString version = sourceInfo ? FileVersion::diskKey(*sourceInfo) : FileVersion::diskKey(path);
   const QString dependency = renderPath == path ? version : FileVersion::diskKey(renderPath);
   const QString identity = QStringLiteral("cover5|%1|%2|%3|%4|%5x%6|t%7")
                                .arg(path, version, renderPath, dependency)
@@ -315,7 +323,11 @@ QImage ThumbnailCache::thumbnail(const QString& path, const QSize& logicalSize,
 QImage ThumbnailCache::thumbnail(const QString& path, const QSize& logicalSize,
                                  qreal devicePixelRatio, int seekPercent,
                                  Cancellation cancelled) {
-  if (isCancelled(cancelled) || path.isEmpty() || !QFileInfo::exists(path)) {
+  if (isCancelled(cancelled) || path.isEmpty()) {
+    return {};
+  }
+  struct stat sourceInfo {};
+  if (::stat(QFile::encodeName(path).constData(), &sourceInfo) != 0) {
     return {};
   }
 
@@ -331,17 +343,20 @@ QImage ThumbnailCache::thumbnail(const QString& path, const QSize& logicalSize,
   if (DecodeJournal::isBlocked(path) || (renderPath != path && DecodeJournal::isBlocked(renderPath))) {
     return {};
   }
-  const QString key = cacheKey(path, renderPath, pixelSize, seekPercent);
+  const QString key = cacheKey(path, renderPath, pixelSize, seekPercent, &sourceInfo);
   const QString cachePath = directory + QLatin1Char('/') + key + QStringLiteral(".jpg");
 
-  QImage cached = PinnedImageReader(cachePath).read();
+  QImage cached;
+  if (::access(QFile::encodeName(cachePath).constData(), R_OK) == 0) {
+    cached = PinnedImageReader(cachePath).read();
+  }
   if (isCancelled(cancelled)) {
     return {};
   }
   if (!cached.isNull()) {
     return cached;
   }
-  const QString legacyPath = legacyTile(path, renderPath, pixelSize, seekPercent);
+  const QString legacyPath = legacyTile(path, renderPath, pixelSize, seekPercent, &sourceInfo);
   if (!legacyPath.isEmpty()) {
     cached = PinnedImageReader(legacyPath).read();
     if (!cached.isNull()) return isCancelled(cancelled) ? QImage{} : cached;

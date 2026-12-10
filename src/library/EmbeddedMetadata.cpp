@@ -576,7 +576,9 @@ Packets packets(const QByteArray& head) {
 }
 
 Fields readFile(const QString& path) {
-  const QString suffix = QFileInfo(path).suffix();
+  const qsizetype slash = path.lastIndexOf(QLatin1Char('/'));
+  const qsizetype dot = path.lastIndexOf(QLatin1Char('.'));
+  const QString suffix = dot > slash && dot + 1 < path.size() ? path.mid(dot + 1) : QString();
   if (CaptureScanner::isVideo(suffix) || CaptureScanner::isDocument(suffix)) return {};
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly)) return {};
@@ -598,6 +600,11 @@ Fields read(const QString& path, const QString& sidecar) {
     if (file.open(QIODevice::ReadOnly) && file.size() <= kMaximumPacketBytes) {
       side = parseXmp(file.read(kMaximumPacketBytes + 1));
     }
+  }
+  // When the sidecar's XMP already supplies every field Omaroll reads, skip
+  // opening and parsing the media file itself.
+  if (side.hasXmp && side.rating != 0 && !side.description.isEmpty() && !side.keywords.isEmpty()) {
+    return side;
   }
   const Fields own = readFile(path);
   Fields fields;
