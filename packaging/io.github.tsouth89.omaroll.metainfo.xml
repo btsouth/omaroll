@@ -57,6 +57,18 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.21.1" date="2026-12-09">
+      <description>
+        <p>Faster library indexing, scanning and review sets, and lower idle CPU use.</p>
+        <ul>
+          <li>Fixed a main-thread CPU slowdown during large library indexing introduced in 1.21.0</li>
+          <li>JPEG, WebP, TIFF, MP4, MOV, MKV and WebM metadata are read in-process with automatic fallback to magick and ffprobe</li>
+          <li>Faster directory scanning, folder filtering and grid scrolling</li>
+          <li>Parallel duplicate and similar-photo scans, and quieter theme polling</li>
+          <li>Cancelled video seek-preview decoders stop cleanly on busy systems</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.21.0" date="2026-12-03">
       <description>
         <p>Omaroll becomes the library beside Omarchy's own apps.</p>
