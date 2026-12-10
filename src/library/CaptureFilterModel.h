@@ -402,6 +402,7 @@ private:
   [[nodiscard]] bool manyRowsChange();
   void applySearchText(const QString& text);
   void reloadOrganization();
+  bool ensureOrganizationLoaded() const;
   // What emptyReason() may leave out when asking whether anything matches.
   // RelaxDates: whether a RAW/JPEG pair folds does not hang on dates, as
   // the tile is dated by the file it shows.
@@ -477,10 +478,12 @@ private:
   mutable QHash<QString, FolderKeys> m_folderKeys;
   QStringList m_libraryRoots;
   AppSettings* m_settings = nullptr;
-  // Folded tag and album names per path, one per line.
-  QHash<QString, QString> m_tagText;
-  QHash<QString, QString> m_albumText;
-  quint64 m_organizationVersion = 1;
+  // Folded tag and album names per path, one per line. Built lazily when a
+  // search runs so background XMP indexing does not re-fold every path.
+  mutable QHash<QString, QString> m_tagText;
+  mutable QHash<QString, QString> m_albumText;
+  mutable bool m_organizationDirty = true;
+  mutable quint64 m_organizationVersion = 1;
   quint64 m_textVersion = 1;
   // While a filter change is applied, each row's verdict from the pass that
   // sized the change, so Qt's own pass does not filter every row again.

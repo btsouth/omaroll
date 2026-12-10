@@ -19,24 +19,42 @@ Item {
     property bool canCompare: false
     readonly property bool contextMenuOpen: imageContextMenu.visible
     property int actionsRevision: 0
+    property bool actionsRevisionPending: false
+    function scheduleActionsRefresh() {
+        if (!root.visible || root.actionsRevisionPending) return
+        root.actionsRevisionPending = true
+        Qt.callLater(function() {
+            root.actionsRevisionPending = false
+            if (root.visible) root.actionsRevision++
+        })
+    }
+    onVisibleChanged: {
+        if (visible) {
+            root.actionsRevisionPending = false
+            root.actionsRevision++
+        }
+    }
 
     Connections {
         target: Captures
+        enabled: root.visible
         ignoreUnknownSignals: true
-        function onDataChanged() { root.actionsRevision++ }
-        function onRowsInserted() { root.actionsRevision++ }
-        function onRowsRemoved() { root.actionsRevision++ }
-        function onModelReset() { root.actionsRevision++ }
-        function onPairRawJpegChanged() { root.actionsRevision++ }
+        function onDataChanged() { root.scheduleActionsRefresh() }
+        function onRowsInserted() { root.scheduleActionsRefresh() }
+        function onRowsRemoved() { root.scheduleActionsRefresh() }
+        function onModelReset() { root.scheduleActionsRefresh() }
+        function onPairRawJpegChanged() { root.scheduleActionsRefresh() }
     }
     Connections {
         target: Settings
-        function onMarksChanged() { root.actionsRevision++ }
+        enabled: root.visible
+        function onMarksChanged() { root.scheduleActionsRefresh() }
     }
     // The PDF row is named after the document viewer once it is known.
     Connections {
         target: Actions
-        function onDocumentAppChanged() { root.actionsRevision++ }
+        enabled: root.visible
+        function onDocumentAppChanged() { root.scheduleActionsRefresh() }
     }
     property string fileName: ""
     property string selectionLabel: ""
@@ -308,6 +326,7 @@ Item {
            ? (Registry.available("omaframe") && Registry.appliesToKind("omaframe", root.isVideo, root.isDocument, root.path) ? "omaframe" : "matte")
            : Settings.imagePrimaryAction, "corrections"]
     readonly property var primaryActionRows: {
+        if (!root.visible) return []
         void root.actionsRevision
         const rows = Registry.actionsForKind(root.isVideo, root.isDocument, root.path)
         const out = []

@@ -316,6 +316,7 @@ FocusScope {
 
     Connections {
         target: Captures
+        enabled: root.visible
         function onLayoutAboutToBeChanged() { root.rememberTop() }
         function onModelAboutToBeReset() { root.rememberTop() }
         function onDataChanged() { root.scheduleRevision() }
