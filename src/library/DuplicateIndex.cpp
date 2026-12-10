@@ -332,6 +332,17 @@ void DuplicateIndex::start() {
       }
     }
 
+    // Warm OpenSSL's SHA-256 provider once on the calling thread before any
+    // worker threads start so libcrypto's one-time table initialization never
+    // runs concurrently across workers.
+    if (!prefixCandidates.empty() || !uncached.empty()) {
+      static const bool sha256Ready = [] {
+        (void)QCryptographicHash::hash(QByteArrayView(), QCryptographicHash::Sha256);
+        return true;
+      }();
+      (void)sha256Ready;
+    }
+
     std::vector<bool> skipFullHash(total, false);
     if (!prefixCandidates.empty() && !cancel->load()) {
       std::vector<QByteArray> prefixes(prefixCandidates.size());
