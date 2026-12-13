@@ -76,7 +76,9 @@ int longBracket(const QByteArray& text, qsizetype at) {
 
 // The text with every Lua comment and long string blanked to spaces and its
 // line breaks kept, so a line can be read for what it runs. Quoted strings
-// stay as they are, since a require names its module in one.
+// stay as they are, since a require names its module in one, except for what
+// one carries onto later lines after \z or an escaped line break: that is
+// blanked too, so no line is read as code from inside a string.
 QByteArray code(const QByteArray& text) {
   QByteArray out = text;
   qsizetype index = 0;
@@ -105,10 +107,15 @@ QByteArray code(const QByteArray& text) {
       index = end;
     } else if (c == '"' || c == '\'') {
       qsizetype at = index + 1;
+      // Where the string first runs past a line break, if it does.
+      qsizetype carried = -1;
       while (at < text.size() && text.at(at) != c && text.at(at) != '\n') {
         if (text.at(at) != '\\') {
           ++at;
-        } else if (at + 1 < text.size() && text.at(at + 1) == 'z') {
+          continue;
+        }
+        const qsizetype escape = at;
+        if (at + 1 < text.size() && text.at(at + 1) == 'z') {
           // \z skips the whitespace after it, line breaks included, and the
           // string goes on.
           at += 2;
@@ -118,7 +125,11 @@ QByteArray code(const QByteArray& text) {
         } else {
           at += 2;
         }
+        for (qsizetype skipped = escape; carried < 0 && skipped < at && skipped < text.size(); ++skipped) {
+          if (text.at(skipped) == '\n' || text.at(skipped) == '\r') carried = skipped;
+        }
       }
+      if (carried >= 0) blank(carried, at);
       index = at + 1;
     } else if (const int level = longBracket(text, index); level >= 0) {
       const qsizetype end = closeLong(index + 2 + level, level);

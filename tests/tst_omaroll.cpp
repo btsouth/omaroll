@@ -2574,8 +2574,36 @@ private slots:
     QVERIFY(HyprlandSetup::removeRules(hypr).ok);
     QCOMPARE(read(config), continued);
     QFile::remove(rules);
+    // The same string may carry "return" onto its last line without ending the
+    // file with one. A block placed before that line would sit inside the
+    // string and turn the rest of the line into a comment (found by
+    // fuzz_hyprland), so the block goes at the end.
+    for (const QByteArray& carriedReturn :
+         {QByteArray("local note = \"keep \\z\nreturn -- \" require(\"default.hypr.omarchy\")\n"),
+          QByteArray("local note = \"keep \\\nreturn -- \" require(\"default.hypr.omarchy\")\n"),
+          QByteArray("local note = \"keep \\\r\nreturn -- \" require(\"default.hypr.omarchy\")\r\n")}) {
+      write(config, carriedReturn);
+      auto carried = HyprlandSetup::installRules(hypr);
+      QVERIFY2(carried.ok, qPrintable(carried.message));
+      QCOMPARE(HyprlandSetup::rulesState(hypr), HyprlandSetup::RulesState::Installed);
+      QVERIFY(read(config).startsWith(carriedReturn));
+      QVERIFY(HyprlandSetup::removeRules(hypr).ok);
+      QCOMPARE(read(config), carriedReturn);
+      QFile::remove(rules);
+    }
+    // A require carried inside such a string loads nothing, so install still
+    // adds its own.
+    const QByteArray quotedRequire = "require(\"default.hypr.omarchy\")\nlocal note = \"keep \\z\n"
+                                     "require('hypr.omaroll') \"\n";
+    write(config, quotedRequire);
+    QVERIFY(HyprlandSetup::installRules(hypr).ok);
+    QCOMPARE(HyprlandSetup::rulesState(hypr), HyprlandSetup::RulesState::Installed);
+    QVERIFY(read(config).size() > quotedRequire.size());
+    QVERIFY(HyprlandSetup::removeRules(hypr).ok);
+    QCOMPARE(read(config), quotedRequire);
+    QFile::remove(rules);
 
-    const QByteArray original = "dofile(\"bootstrap.lua\")\nrequire(\"default.hypr.omarchy\")\nrequire(\"hypr.bindings\")\n";
+    const QByteArray original ="dofile(\"bootstrap.lua\")\nrequire(\"default.hypr.omarchy\")\nrequire(\"hypr.bindings\")\n";
     write(config, original);
     QCOMPARE(HyprlandSetup::rulesState(hypr), HyprlandSetup::RulesState::NotInstalled);
     const QByteArray bundled = HyprlandSetup::bundledRules();
