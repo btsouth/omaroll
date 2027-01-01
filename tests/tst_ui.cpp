@@ -11251,6 +11251,10 @@ private slots:
     QTRY_VERIFY(reviewSets->isVisible());
     QQuickItem* reviewList = item("reviewSetsList");
     const auto cleanup = qScopeGuard([&] { m_library->setSearchText({}); });
+    // The sections follow a cleared filter one event-loop turn later. Until
+    // then the previous test's year, which may hold a single row early in
+    // January, leaves nothing to scroll.
+    QTRY_VERIFY(reviewSets->property("exactHeight").toReal() > reviewList->height() + 400);
     // Scrolled down in the whole library, then a search, then cleared.
     QMetaObject::invokeMethod(reviewSets, "scrollToExact", Q_ARG(QVariant, 400));
     QTRY_VERIFY(reviewSets->property("exactTop").toReal() > 0);
